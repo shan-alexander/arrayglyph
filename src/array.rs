@@ -471,7 +471,6 @@ impl<T, const ROWS: usize, const COLS: usize> Array<T, ROWS, COLS> {
     /// which NaN payload an operation returns). Timings are in
     /// `BENCHMARKS.md`.
     ///
-    ///
     /// ```compile_fail,E0308
     /// use arrayglyph::Array;
     /// let a: Array<i32, 2, 3> = Array::splat(1);
