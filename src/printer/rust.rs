@@ -1,9 +1,14 @@
 //! Canonical verbose Rust: emitter and a parser for exactly the emitted subset.
 
+use super::uses::Uses;
 use super::{Expr, ExprKind, Func, LineIndex, ParseError, Span, Style, Train, TrainKind};
 
 pub(super) fn print(e: &Expr, style: Style) -> String {
-    let p = |x: &Expr| print(x, style);
+    show(e, style, &Uses::of(e))
+}
+
+fn show(e: &Expr, style: Style, uses: &Uses<'_>) -> String {
+    let p = |x: &Expr| show(x, style, uses);
     match &e.kind {
         ExprKind::Ident(s) => s.clone(),
         ExprKind::Scalar(n) => format!("Array::splat({n})"),
@@ -11,7 +16,7 @@ pub(super) fn print(e: &Expr, style: Style) -> String {
         ExprKind::Iota(n) => format!("iota::<{n}>()"),
         ExprKind::Shape(x) => format!("{}.shape()", p(x)),
         ExprKind::Transpose(x) => format!("{}.transpose()", p(x)),
-        ExprKind::Reshape(d, x) => format!("{}.reshape::<{}>()", p(x), dims(d)),
+        ExprKind::Reshape(d, x) => reshape(&p(x), d, uses.repeats(x)),
         ExprKind::Dyadic(f, a, b) => {
             format!("{}.zip_with(&{}, {})", p(a), p(b), f.rust_name())
         }
@@ -30,8 +35,15 @@ pub(super) fn print(e: &Expr, style: Style) -> String {
     }
 }
 
+/// `x.reshape::<r, c>()`. This is the one method that takes its array by value,
+/// so a variable that occurs again elsewhere is cloned first.
+pub(super) fn reshape(x: &str, d: &[usize], again: bool) -> String {
+    let clone = if again { ".clone()" } else { "" };
+    format!("{x}{clone}.reshape::<{}>()", dims(d))
+}
+
 /// The two dimensions of a reshape: `r, c`, with `1` for a missing row count.
-pub(super) fn dims(dims: &[usize]) -> String {
+fn dims(dims: &[usize]) -> String {
     match dims {
         [n] => format!("1, {n}"),
         [r, c] => format!("{r}, {c}"),
@@ -468,6 +480,14 @@ impl Parser {
             let at = self.cur();
             let m = self.ident()?;
             let kind = match m.as_str() {
+                // Cloning says nothing about the value, so the tree drops it
+                // and the printer writes it back where it is needed.
+                "clone" => {
+                    self.eat("(")?;
+                    self.eat(")")?;
+                    e.span = Span::new(start.start, self.prev().end);
+                    continue;
+                }
                 "zip_with" => {
                     self.eat("(")?;
                     self.eat("&")?;

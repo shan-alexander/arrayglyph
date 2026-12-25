@@ -79,6 +79,17 @@ fn repeated_variables_are_borrowed() {
 }
 
 #[test]
+fn a_reshaped_variable_can_be_used_again() {
+    let a = Array::from_rows([[1, 5, 3], [4, 2, 6]]);
+    check!("a +.× 3 2⍴a" => "a @ a.clone().reshape::<3, 2>()",
+        [a @ a.clone().reshape::<3, 2>()], a.matmul(&a.clone().reshape::<3, 2>()));
+    check!("a - 2 3⍴a" => "&a - a.clone().reshape::<2, 3>()",
+        [&a - a.clone().reshape::<2, 3>()], a.zip_with(&a.clone().reshape::<2, 3>(), Sub));
+    // Reading drops the clone, as it drops `&`.
+    assert_eq!(symbols_to_glyph("a.clone() * 2").unwrap(), "a × 2");
+}
+
+#[test]
 fn scalars_print_where_ag_accepts_them() {
     let v = || Array::vector([1, 2, 3]);
     let doubled = Array::vector([2, 4, 6]);

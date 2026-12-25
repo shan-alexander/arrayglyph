@@ -6,6 +6,10 @@
   `Expr::parse_symbols`, `Expr::to_symbols`, `glyph_to_symbols`,
   `symbols_to_glyph`, and `arrayglyph-fmt --to-symbols` and
   `--from <glyph|rust|symbols>`.
+* The pretty-printer clones a variable that is reshaped and used again, so
+  the text compiles: `m +.× 3 2⍴m` prints
+  `m.matmul(&m.clone().reshape::<3, 2>())`. It used to print a use of a moved
+  value. Reading Rust or `ag!` text accepts `.clone()` and drops it.
 
 ## 0.1.0
 

@@ -100,7 +100,7 @@ const CORPUS: &[(&str, &str)] = &[
     ("a +.× b +.× c", "a.matmul(&b).matmul(&c)"),
     (
         "2 2⍴m +.× ⍉2 2⍴m",
-        "m.reshape::<2, 2>().matmul(&m.reshape::<2, 2>().transpose())",
+        "m.clone().reshape::<2, 2>().matmul(&m.clone().reshape::<2, 2>().transpose())",
     ),
     // Explicit composition: `f ∘ g` applies g, then f.
     ("(+/ ∘ ⍉) m", "train![reduce(+[1]), transpose].call(&m)"),
