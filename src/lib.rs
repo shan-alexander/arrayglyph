@@ -41,6 +41,7 @@ mod macros;
 pub mod op;
 pub mod printer;
 pub mod prof;
+mod symbols;
 pub mod table;
 pub mod train;
 pub mod view;
@@ -61,7 +62,9 @@ pub mod prelude {
         Compose, Monadic, Reduce, ReduceAxis, Reshape, Scan, ScanAxis, Shape, Transpose, compose,
     };
     pub use crate::view::Col;
-    pub use crate::{AlongAxis, Array, Axis, ShapeError, Vector, iota, prof, reduce, scan, train};
+    pub use crate::{
+        AlongAxis, Array, Axis, ShapeError, Vector, ag, iota, prof, reduce, scan, train,
+    };
 }
 
 /// Compiles and runs the README's Rust examples as doctests.

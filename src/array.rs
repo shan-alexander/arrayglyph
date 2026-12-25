@@ -1193,7 +1193,7 @@ impl<'a, T, const ROWS: usize, const COLS: usize> IntoIterator for &'a Array<T, 
 }
 
 macro_rules! impl_binop {
-    ($trait:ident, $method:ident, $marker:ident, $sym:literal) => {
+    ($trait:ident, $method:ident, $sym:literal) => {
         #[doc = concat!("Elementwise `", $sym, "` on two owned arrays of the same shape.")]
         ///
         /// ```
@@ -1235,16 +1235,78 @@ macro_rules! impl_binop {
         {
             type Output = Array<T, ROWS, COLS>;
             fn $method(self, rhs: Self) -> Array<T, ROWS, COLS> {
-                self.zip_with(rhs, crate::op::$marker)
+                Array {
+                    data: self
+                        .data
+                        .iter()
+                        .zip(&rhs.data)
+                        .map(|(a, b)| core::ops::$trait::$method(a.clone(), b.clone()))
+                        .collect(),
+                }
+            }
+        }
+
+        #[doc = concat!("Elementwise `", $sym, "` on an owned array and a borrowed one.")]
+        ///
+        /// ```
+        /// use arrayglyph::Array;
+        /// let a = Array::vector([8, 6]);
+        /// let b = Array::vector([2, 3]);
+        #[doc = concat!("let c = a ", $sym, " &b;")]
+        /// assert_eq!(c.len(), 2);
+        /// ```
+        impl<T, const ROWS: usize, const COLS: usize> core::ops::$trait<&Array<T, ROWS, COLS>>
+            for Array<T, ROWS, COLS>
+        where
+            T: Clone + core::ops::$trait<Output = T>,
+        {
+            type Output = Self;
+            fn $method(self, rhs: &Self) -> Self {
+                Self {
+                    data: self
+                        .data
+                        .into_iter()
+                        .zip(&rhs.data)
+                        .map(|(a, b)| core::ops::$trait::$method(a, b.clone()))
+                        .collect(),
+                }
+            }
+        }
+
+        #[doc = concat!("Elementwise `", $sym, "` on a borrowed array and an owned one.")]
+        ///
+        /// ```
+        /// use arrayglyph::Array;
+        /// let a = Array::vector([8, 6]);
+        /// let b = Array::vector([2, 3]);
+        #[doc = concat!("let c = &a ", $sym, " b;")]
+        /// assert_eq!(c.len(), 2);
+        /// ```
+        impl<T, const ROWS: usize, const COLS: usize> core::ops::$trait<Array<T, ROWS, COLS>>
+            for &Array<T, ROWS, COLS>
+        where
+            T: Clone + core::ops::$trait<Output = T>,
+        {
+            type Output = Array<T, ROWS, COLS>;
+            fn $method(self, rhs: Array<T, ROWS, COLS>) -> Array<T, ROWS, COLS> {
+                Array {
+                    data: self
+                        .data
+                        .iter()
+                        .zip(rhs.data)
+                        .map(|(a, b)| core::ops::$trait::$method(a.clone(), b))
+                        .collect(),
+                }
             }
         }
     };
 }
 
-impl_binop!(Add, add, Add, "+");
-impl_binop!(Sub, sub, Sub, "-");
-impl_binop!(Mul, mul, Mul, "*");
-impl_binop!(Div, div, Div, "/");
+impl_binop!(Add, add, "+");
+impl_binop!(Sub, sub, "-");
+impl_binop!(Mul, mul, "*");
+impl_binop!(Div, div, "/");
+impl_binop!(Rem, rem, "%");
 
 /// Elementwise operators with a scalar on the right: `&m * 2.0`, `m - 1`.
 /// This is APL scalar extension without spelling out `Array::splat`.
@@ -1259,6 +1321,7 @@ impl_binop!(Div, div, Div, "/");
 /// assert_eq!((&m - 1.0).as_slice(), &[0.0, 1.0, 2.0, 3.0]);
 /// assert_eq!((m / 2.0).as_slice(), &[0.5, 1.0, 1.5, 2.0]);
 /// assert_eq!((Array::vector([1_i32, 2]) + 10).as_slice(), &[11, 12]);
+/// assert_eq!((Array::vector([7_i32, 9]) % 4).as_slice(), &[3, 1]);
 /// ```
 macro_rules! impl_scalar_ops {
     ($($t:ty),*) => {$(
@@ -1266,6 +1329,7 @@ macro_rules! impl_scalar_ops {
         impl_scalar_ops!(@op $t, Sub, sub);
         impl_scalar_ops!(@op $t, Mul, mul);
         impl_scalar_ops!(@op $t, Div, div);
+        impl_scalar_ops!(@op $t, Rem, rem);
     )*};
     (@op $t:ty, $trait:ident, $method:ident) => {
         impl<const ROWS: usize, const COLS: usize> core::ops::$trait<$t> for Array<$t, ROWS, COLS> {
@@ -1300,6 +1364,27 @@ impl<T: core::ops::Neg<Output = T>, const ROWS: usize, const COLS: usize> core::
     /// ```
     fn neg(self) -> Self {
         self.map(|x| -x)
+    }
+}
+
+impl<T, const ROWS: usize, const COLS: usize> core::ops::Neg for &Array<T, ROWS, COLS>
+where
+    T: Clone + core::ops::Neg<Output = T>,
+{
+    type Output = Array<T, ROWS, COLS>;
+
+    /// Elementwise negation that keeps the operand.
+    ///
+    /// ```
+    /// use arrayglyph::Array;
+    /// let a = Array::vector([1, -2]);
+    /// assert_eq!((-&a).as_slice(), &[-1, 2]);
+    /// assert_eq!(a.as_slice(), &[1, -2]);
+    /// ```
+    fn neg(self) -> Array<T, ROWS, COLS> {
+        Array {
+            data: self.data.iter().map(|x| -x.clone()).collect(),
+        }
     }
 }
 
