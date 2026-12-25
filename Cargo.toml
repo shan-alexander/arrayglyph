@@ -17,6 +17,10 @@ clap = { version = "4.6.10", features = ["derive"] }
 name = "arrayglyph-fmt"
 path = "src/bin/arrayglyph-fmt.rs"
 
+[[bench]]
+name = "matmul"
+harness = false
+
 [lints.rust]
 missing_docs = "warn"
 unsafe_code = "forbid"

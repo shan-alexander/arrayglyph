@@ -462,6 +462,16 @@ impl<T, const ROWS: usize, const COLS: usize> Array<T, ROWS, COLS> {
     /// assert_eq!(c.row(0), &[21, 24, 27]);
     /// ```
     ///
+    /// Each element is `T::default()` plus the products `self[(r, c)] *
+    /// other[(c, k)]`, added in order of `c`. Larger products walk rows of
+    /// both inputs, which is kinder to the cache; a one-column result and
+    /// matrices up to 3 × 3 use one dot product per element. The two orders
+    /// do the same additions per element, so integer and floating-point
+    /// results are the same from either (except that Rust does not specify
+    /// which NaN payload an operation returns). Timings are in
+    /// `BENCHMARKS.md`.
+    ///
+    ///
     /// ```compile_fail,E0308
     /// use arrayglyph::Array;
     /// let a: Array<i32, 2, 3> = Array::splat(1);
@@ -472,11 +482,31 @@ impl<T, const ROWS: usize, const COLS: usize> Array<T, ROWS, COLS> {
     where
         T: Clone + Default + core::ops::Add<Output = T> + core::ops::Mul<Output = T>,
     {
-        Array::from_fn(|r, k| {
-            (0..COLS).fold(T::default(), |acc, c| {
-                acc + self.data[r * COLS + c].clone() * other.data[c * K + k].clone()
-            })
-        })
+        // Two loop orders that give the same result. Both add the terms of
+        // each element in order of `c`, starting from `T::default()`.
+        //
+        // One dot product per element wins when the result is a column
+        // (`other` is then already contiguous) and for very small matrices.
+        if K == 1 || (ROWS <= 3 && COLS <= 3 && K <= 3) {
+            return Array::from_fn(|r, k| {
+                (0..COLS).fold(T::default(), |acc, c| {
+                    acc + self.data[r * COLS + c].clone() * other.data[c * K + k].clone()
+                })
+            });
+        }
+        // Otherwise: a row of `self`, a row of `other`, then along both rows,
+        // so every inner step reads and writes neighbouring elements.
+        // `max(1)`: a chunk size of zero panics, and then there is no data.
+        let mut data = vec![T::default(); ROWS * K];
+        let out_rows = data.chunks_exact_mut(K.max(1));
+        for (out, left) in out_rows.zip(self.data.chunks_exact(COLS.max(1))) {
+            for (a, right) in left.iter().zip(other.data.chunks_exact(K.max(1))) {
+                for (sum, b) in out.iter_mut().zip(right) {
+                    *sum = core::mem::take(sum) + a.clone() * b.clone();
+                }
+            }
+        }
+        Array { data }
     }
 
     /// `f⌿ x`: reduces along **axis 0**, down each column, as a **left

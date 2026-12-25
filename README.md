@@ -857,5 +857,6 @@ Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or
 | `cargo run --example compose` | building and reusing a `train!` |
 | `cargo run --example pretty_print` | glyph → Rust (both styles) and back |
 | [`examples/printer_styles.md`](examples/printer_styles.md) | method style vs macro style, all snippets from the printer |
+| [BENCHMARKS.md](BENCHMARKS.md) | matrix product timings, before and after |
 | [DESIGN.md](DESIGN.md) | rationale, semantics, decisions, and the roadmap |
 | [`docs/AGENT_API.md`](docs/AGENT_API.md) | agent-facing API notes: what is decided, and what is still a sketch |
