@@ -120,6 +120,36 @@ fn desugared_output_compiles_and_evaluates() {
     assert_eq!(train.item(), 21);
 }
 
+/// `reshape` takes its array by value, so a variable that is reshaped and used
+/// again must be cloned for the text to compile. Each row below used to print
+/// a use of a moved value.
+#[test]
+fn a_reshaped_variable_can_be_used_again() {
+    let m = Array::from_rows([[1, 2, 3], [4, 5, 6]]);
+
+    let twice = check!("2 3⍴m + m"
+        => m.clone().reshape::<2, 3>().zip_with(&m, Add));
+    assert_eq!(twice.as_slice(), &[2, 4, 6, 8, 10, 12]);
+    // A borrow taken earlier in the same call also conflicts with a move.
+    let after = check!("m + 2 3⍴m"
+        => m.zip_with(&m.clone().reshape::<2, 3>(), Add));
+    assert_eq!(after, twice);
+    let product = check!("m +.× 3 2⍴m"
+        => m.matmul(&m.clone().reshape::<3, 2>()));
+    assert_eq!(product.as_slice(), &[22, 28, 49, 64]);
+    let sums = check_macro!("+/(3 2⍴m +.× m)"
+        => reduce!(+[1], m.clone().reshape::<3, 2>().matmul(&m)));
+    assert_eq!(sums.as_slice(), &[36, 78, 120]);
+
+    // Only the variable itself is cloned: a result is already owned.
+    let nested = check!("3 2⍴⍉m +.× m"
+        => m.transpose().reshape::<3, 2>().matmul(&m));
+    assert_eq!(nested.as_slice(), &[17, 22, 27, 22, 29, 36, 27, 36, 45]);
+    // Used once, it is moved as before.
+    let once = check!("6⍴m" => m.reshape::<1, 6>());
+    assert_eq!(once.as_slice(), &[1, 2, 3, 4, 5, 6]);
+}
+
 #[test]
 fn macro_style_output_compiles_and_evaluates() {
     let a = Array::vector([1, 2, 3]);

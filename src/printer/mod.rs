@@ -82,6 +82,7 @@ mod glyph;
 mod rust;
 mod span;
 mod symbols;
+mod uses;
 
 /// Which Rust spelling [`glyph_to_rust_with`] and [`Expr::to_rust_styled`]
 /// emit for reductions and scans. Everything else (`zip_with`, `matmul`,
@@ -480,7 +481,8 @@ impl Expr {
 
     /// Parses canonical verbose Rust in either [`Style`], plus the older
     /// spellings (`reduce!(op, x, axis = k)`, `reduce!(op, x)`,
-    /// `x.reduce(F)`, `x.reduce_axis::<k>(F)`, `compose(…)`).
+    /// `x.reduce(F)`, `x.reduce_axis::<k>(F)`, `compose(…)`). `x.clone()` is
+    /// read as `x`, since it doesn't change the value.
     ///
     /// # Errors
     ///
@@ -540,8 +542,7 @@ impl Expr {
     /// `a.zip_with(&b, Max)`.
     ///
     /// `reshape` also takes its array by value, and is printed as in
-    /// [`Expr::to_rust`]: if a variable is reshaped and used again, clone it
-    /// by hand before compiling the text.
+    /// [`Expr::to_rust`]: a variable that occurs again is cloned first.
     ///
     /// ```
     /// use arrayglyph::printer::Expr;
@@ -584,6 +585,11 @@ impl Expr {
     /// assert_eq!(e.to_rust(), "iota::<6>().reshape::<2, 3>()");
     /// let e = Expr::parse_glyph("+⌿2 3⍴⍳6").unwrap();
     /// assert_eq!(e.to_rust(), "iota::<6>().reshape::<2, 3>().sum::<0>()");
+    ///
+    /// // `reshape` takes its array by value, so a variable that occurs again
+    /// // is cloned first. Every other method borrows.
+    /// let e = Expr::parse_glyph("m +.× 3 2⍴m").unwrap();
+    /// assert_eq!(e.to_rust(), "m.matmul(&m.clone().reshape::<3, 2>())");
     /// ```
     pub fn to_rust(&self) -> String {
         self.to_rust_styled(Style::Method)
