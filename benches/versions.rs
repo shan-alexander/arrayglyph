@@ -1,0 +1,226 @@
+//! This version against commit 27fdea6 on the same work, with a hand-written
+//! loop beside both.
+//!
+//! ```text
+//! cargo bench --bench versions --bench matmul
+//! ```
+//!
+//! "Before" is what 27fdea6 ran: it had no `ag!`, so the work is written
+//! with its methods, one array per operator. Its operators on two borrowed
+//! arrays were `zip_with`, and its reductions and scans are the ones still in
+//! the crate, so both are called here. The three take turns, so that a busy
+//! machine slows them alike, and the fastest sample of each is kept. The
+//! three results are checked to be identical first. The matrix product is in
+//! `benches/matmul.rs`.
+
+use std::hint::black_box;
+use std::time::Instant;
+
+use arrayglyph::op::{Add, Mul, Sub};
+use arrayglyph::{Array, ag};
+
+/// `(x - y) * x + y` as 27fdea6 evaluated it.
+fn before<const R: usize, const C: usize>(
+    x: &Array<f64, R, C>,
+    y: &Array<f64, R, C>,
+) -> Array<f64, R, C> {
+    x.zip_with(y, Sub).zip_with(x, Mul).zip_with(y, Add)
+}
+
+/// `(x - y) * x + y` for one element, for the hand-written loops.
+#[inline]
+fn f(a: f64, b: f64) -> f64 {
+    (a - b) * a + b
+}
+
+fn hand_down<const R: usize, const C: usize>(
+    x: &Array<f64, R, C>,
+    y: &Array<f64, R, C>,
+) -> Vec<f64> {
+    let (x, y) = (x.as_slice(), y.as_slice());
+    let mut acc: Vec<f64> = x[..C].iter().zip(&y[..C]).map(|(&a, &b)| f(a, b)).collect();
+    for (xr, yr) in x.chunks_exact(C).zip(y.chunks_exact(C)).skip(1) {
+        for ((s, &a), &b) in acc.iter_mut().zip(xr).zip(yr) {
+            *s += f(a, b);
+        }
+    }
+    acc
+}
+
+fn hand_along<const R: usize, const C: usize>(
+    x: &Array<f64, R, C>,
+    y: &Array<f64, R, C>,
+) -> Vec<f64> {
+    let rows = x
+        .as_slice()
+        .chunks_exact(C)
+        .zip(y.as_slice().chunks_exact(C));
+    rows.map(|(xr, yr)| {
+        let first = f(xr[0], yr[0]);
+        xr[1..]
+            .iter()
+            .zip(&yr[1..])
+            .fold(first, |s, (&a, &b)| s + f(a, b))
+    })
+    .collect()
+}
+
+fn hand_running<const R: usize, const C: usize>(
+    x: &Array<f64, R, C>,
+    y: &Array<f64, R, C>,
+) -> Vec<f64> {
+    let pairs = x.as_slice().iter().zip(y.as_slice());
+    let mut data: Vec<f64> = pairs.map(|(&a, &b)| f(a, b)).collect();
+    for r in 1..R {
+        let (above, below) = data.split_at_mut(r * C);
+        for (s, &prev) in below[..C].iter_mut().zip(&above[(r - 1) * C..]) {
+            *s += prev;
+        }
+    }
+    data
+}
+
+fn hand_each<const R: usize, const C: usize>(
+    x: &Array<f64, R, C>,
+    y: &Array<f64, R, C>,
+) -> Vec<f64> {
+    let pairs = x.as_slice().iter().zip(y.as_slice());
+    pairs.map(|(&a, &b)| f(a, b)).collect()
+}
+
+fn hand_range<const R: usize, const C: usize>(x: &Array<f64, R, C>) -> Vec<f64> {
+    let x = x.as_slice();
+    let (mut high, mut low) = (x[..C].to_vec(), x[..C].to_vec());
+    for row in x.chunks_exact(C).skip(1) {
+        for ((h, l), &v) in high.iter_mut().zip(&mut low).zip(row) {
+            *h = h.max(v);
+            *l = l.min(v);
+        }
+    }
+    high.iter().zip(&low).map(|(h, l)| h - l).collect()
+}
+
+/// Nanoseconds per call for one sample of `calls` calls.
+fn sample<O>(calls: u32, f: &mut impl FnMut() -> O) -> f64 {
+    let start = Instant::now();
+    for _ in 0..calls {
+        black_box(f());
+    }
+    start.elapsed().as_secs_f64() * 1e9 / f64::from(calls)
+}
+
+fn time(ns: f64) -> String {
+    match ns {
+        n if n >= 1e6 => format!("{:.2} ms", n / 1e6),
+        n if n >= 1e3 => format!("{:.2} µs", n / 1e3),
+        n => format!("{n:.1} ns"),
+    }
+}
+
+fn compare<A, B, H>(
+    name: &str,
+    (r, c): (usize, usize),
+    mut old: impl FnMut() -> A,
+    mut new: impl FnMut() -> B,
+    mut hand: impl FnMut() -> H,
+) {
+    // Enough calls per sample that the clock's own cost does not matter.
+    let calls = (1_000_000 / (r * c + 50)).max(1) as u32;
+    let samples = 40;
+    let (mut old_ns, mut new_ns, mut hand_ns) = (f64::MAX, f64::MAX, f64::MAX);
+    for _ in 0..samples {
+        old_ns = old_ns.min(sample(calls, &mut old));
+        new_ns = new_ns.min(sample(calls, &mut new));
+        hand_ns = hand_ns.min(sample(calls, &mut hand));
+    }
+    println!(
+        "| `{name}` | {r}×{c} | {} | {} | {} | {:.2}× |",
+        time(old_ns),
+        time(new_ns),
+        time(hand_ns),
+        old_ns / new_ns
+    );
+}
+
+fn size<const R: usize, const C: usize>() {
+    // Values that round, so a different order of additions would show.
+    let x = Array::<f64, R, C>::from_fn(|r, c| ((r * 31 + c * 17) % 97) as f64 * 0.1);
+    let y = Array::<f64, R, C>::from_fn(|r, c| ((r * 13 + c * 29) % 89) as f64 * 0.3);
+    let (x, y) = (&x, &y);
+    let shape = (R, C);
+
+    assert_eq!(before(x, y).sum::<0>(), ag!(+#((x - y) * x + y)));
+    assert_eq!(ag!(+#((x - y) * x + y)).as_slice(), hand_down(x, y));
+    assert_eq!(before(x, y).sum::<1>(), ag!(+#.((x - y) * x + y)));
+    assert_eq!(ag!(+#.((x - y) * x + y)).as_slice(), hand_along(x, y));
+    assert_eq!(before(x, y).cumsum::<0>(), ag!(+#:((x - y) * x + y)));
+    assert_eq!(ag!(+#:((x - y) * x + y)).as_slice(), hand_running(x, y));
+    assert_eq!(before(x, y), ag!((x - y) * x + y));
+    assert_eq!(before(x, y).as_slice(), hand_each(x, y));
+    let range = ag!(>#x - <#x);
+    assert_eq!(x.max::<0>().zip_with(&x.min::<0>(), Sub), range);
+    assert_eq!(range.as_slice(), hand_range(x));
+
+    compare(
+        "+#((x - y) * x + y)",
+        shape,
+        || before(black_box(x), black_box(y)).sum::<0>(),
+        || {
+            let (x, y) = (black_box(x), black_box(y));
+            ag!(+#((x - y) * x + y))
+        },
+        || hand_down(black_box(x), black_box(y)),
+    );
+    compare(
+        "+#.((x - y) * x + y)",
+        shape,
+        || before(black_box(x), black_box(y)).sum::<1>(),
+        || {
+            let (x, y) = (black_box(x), black_box(y));
+            ag!(+#.((x - y) * x + y))
+        },
+        || hand_along(black_box(x), black_box(y)),
+    );
+    compare(
+        "+#:((x - y) * x + y)",
+        shape,
+        || before(black_box(x), black_box(y)).cumsum::<0>(),
+        || {
+            let (x, y) = (black_box(x), black_box(y));
+            ag!(+#:((x - y) * x + y))
+        },
+        || hand_running(black_box(x), black_box(y)),
+    );
+    compare(
+        "(x - y) * x + y",
+        shape,
+        || before(black_box(x), black_box(y)),
+        || {
+            let (x, y) = (black_box(x), black_box(y));
+            ag!((x - y) * x + y)
+        },
+        || hand_each(black_box(x), black_box(y)),
+    );
+    compare(
+        ">#x - <#x",
+        shape,
+        || {
+            let x = black_box(x);
+            x.max::<0>().zip_with(&x.min::<0>(), Sub)
+        },
+        || {
+            let x = black_box(x);
+            ag!(>#x - <#x)
+        },
+        || hand_range(black_box(x)),
+    );
+}
+
+fn main() {
+    println!("| work | size | 27fdea6 | now | hand loop | 27fdea6 ÷ now |");
+    println!("|---|---|---|---|---|---|");
+    size::<4, 4>();
+    size::<100, 10>();
+    size::<1000, 100>();
+    size::<100_000, 20>();
+}

@@ -21,6 +21,10 @@ path = "src/bin/arrayglyph-fmt.rs"
 name = "matmul"
 harness = false
 
+[[bench]]
+name = "versions"
+harness = false
+
 [lints.rust]
 missing_docs = "warn"
 unsafe_code = "forbid"

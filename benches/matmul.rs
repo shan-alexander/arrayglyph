@@ -1,7 +1,7 @@
 //! Matrix product: the kernel in the crate against the one it replaced.
 //!
 //! ```text
-//! cargo bench --bench matmul
+//! cargo bench --bench versions --bench matmul
 //! ```
 //!
 //! For each shape and element type both kernels run alternately, so that a
