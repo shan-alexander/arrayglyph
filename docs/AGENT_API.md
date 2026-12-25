@@ -216,7 +216,7 @@ default-axis `scan!(max, m)` still compile and the printer still reads
 them; they are deprecated in the docs and never emitted. Methods and
 `train::compose` stay public; `train!` expands to them. `mean()` /
 `mean_axis` were folded into `mean::<K>()` (a breaking change, accepted
-because the crate is pre-1.0 and unpublished).
+because the crate was then pre-1.0 and unpublished).
 
 ## 2. Glyphs map onto keyword forms
 

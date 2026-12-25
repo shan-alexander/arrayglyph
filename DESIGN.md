@@ -320,7 +320,7 @@ left-to-right, composing is spelled out:
     **deprecated** in docs; the printer reads them and never writes them.
     `m.reduce(F)` / `m.scan(F)` (axis 0) remain as general methods.
   * **Breaking change.** `mean()` (implicit axis 0) and `mean_axis::<K>()`
-    became one method, `mean::<K>()`. The crate is pre-1.0 and unpublished,
+    became one method, `mean::<K>()`. The crate was pre-1.0 and unpublished,
     so the old names were removed rather than deprecated.
   * There are no `reduce_rows!`/`reduce_cols!` macros, and reducing both
     axes is two calls (`m.sum::<0>().sum::<1>()`).

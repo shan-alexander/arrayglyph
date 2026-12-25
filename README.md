@@ -10,8 +10,8 @@ every array lives in the type (`Array<T, ROWS, COLS>`), so a mismatch is a
 (`+⌿x`, `⌈/x`) remain as a display view, which a pretty-printer turns into
 verbose Rust and back.
 
-The crate is a Phase 1 prototype. It is not published to crates.io
-(`publish = false`). Add it as a git dependency; see [Install](#install-and-usage).
+The crate is a Phase 1 prototype, at version 0.1: the API may still change.
+See [Install](#install-and-usage).
 
 ## The notation on one screen
 
@@ -780,15 +780,14 @@ The elapsed time varies from run to run.
 
 ## Install and usage
 
-The crate is **not on crates.io**. Add it as a git dependency. You need
-Rust 1.85 or later (the crate is edition 2024).
+You need Rust 1.85 or later (the crate is edition 2024).
 
 ```toml
 [dependencies]
-arrayglyph = { git = "https://github.com/shan-alexander/arrayglyph" }
+arrayglyph = "0.1"
 ```
 
-Or: `cargo add arrayglyph --git https://github.com/shan-alexander/arrayglyph`.
+Or: `cargo add arrayglyph`.
 
 ```rust
 use arrayglyph::prelude::*;
@@ -809,8 +808,8 @@ cargo run --example showcase
 cargo run --bin arrayglyph-fmt -- --style both '+/a × b'
 ```
 
-The binary can also be installed with
-`cargo install --git https://github.com/shan-alexander/arrayglyph --bin arrayglyph-fmt`.
+The `arrayglyph-fmt` command can also be installed with
+`cargo install arrayglyph`.
 
 ## Status and roadmap
 
@@ -858,6 +857,6 @@ Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or
 | `cargo run --example compose` | building and reusing a `train!` |
 | `cargo run --example pretty_print` | glyph → Rust (both styles) and back |
 | [`examples/printer_styles.md`](examples/printer_styles.md) | method style vs macro style, all snippets from the printer |
-| [BENCHMARKS.md](BENCHMARKS.md) | matrix product timings, before and after |
+| [BENCHMARKS.md](BENCHMARKS.md) | timings against an earlier version and hand-written loops |
 | [DESIGN.md](DESIGN.md) | rationale, semantics, decisions, and the roadmap |
 | [`docs/AGENT_API.md`](docs/AGENT_API.md) | agent-facing API notes: what is decided, and what is still a sketch |

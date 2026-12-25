@@ -6,7 +6,21 @@ rust-version = "1.85"
 description = "APL-inspired, compile-time-shaped arrays for Rust, with glyph <-> verbose pretty-printing"
 license = "MIT OR Apache-2.0"
 readme = "README.md"
-publish = false
+repository = "https://github.com/shan-alexander/arrayglyph"
+include = [
+    "/src/**",
+    "/tests/**",
+    "/examples/**",
+    "/benches/**",
+    "/docs/**",
+    "/Cargo.toml",
+    "/README.md",
+    "/CHANGELOG.md",
+    "/DESIGN.md",
+    "/BENCHMARKS.md",
+    "/LICENSE-APACHE",
+    "/LICENSE-MIT",
+]
 keywords = ["apl", "array", "const-generics", "dsl"]
 categories = ["data-structures", "mathematics"]
 
