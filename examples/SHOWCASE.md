@@ -5,7 +5,10 @@ highs, computed once as dense APL-style glyphs and once as the verbose Rust
 they stand for. A `show!` macro in the example asserts that the
 pretty-printer's translation of each glyph string (method style, the
 default) is token-for-token the Rust that runs, so the two sides cannot
-drift. It also prints the macro-style spelling (`arrayglyph-fmt --style
+drift. Each computation is also
+written in the [symbol notation](../README.md#the-notation-on-one-screen),
+`ag!(…)`, the shortest way to write it in code, and the example asserts that
+the two agree. It also prints the macro-style spelling (`arrayglyph-fmt --style
 macro`), which is shown below as **Macro style**. Both styles always write
 the axis.
 
@@ -59,6 +62,12 @@ a train is `train![f, g]`, listed in the same order as the glyph.
 
 Axis 0 folds **down each column**, so each city gets one number.
 
+**Symbols**
+
+```rust,ignore
+ag!(+#x / 14.0)
+```
+
 **Glyph**
 
 ```text
@@ -81,6 +90,12 @@ reduce!(+[0], x).zip_with(&Array::splat(14.0), Div)
 turns those into means. The `÷` is looser than the prefix `+⌿`, so no
 parentheses are needed. The same values are also `x.mean::<0>()`.
 
+**Symbols**
+
+```rust,ignore
+ag!(>#x)
+```
+
 **Glyph**
 
 ```text
@@ -100,6 +115,12 @@ reduce!(max[0], x)
 ```
 
 `⌈` is max. This is the warmest day in each city over the two weeks.
+
+**Symbols**
+
+```rust,ignore
+ag!(>#x - <#x)
+```
 
 **Glyph**
 
@@ -137,6 +158,12 @@ reading (28.6 °C). Oslo is the coolest, and the tightest range (3.3 °C).
 
 Axis 1 folds **along each row**, so each day gets one number.
 
+**Symbols**
+
+```rust,ignore
+ag!(+#.x / 5.0)
+```
+
 **Glyph**
 
 ```text
@@ -158,6 +185,12 @@ reduce!(+[1], x).zip_with(&Array::splat(5.0), Div)
 `+/x` is the row sums (14×5 → 14×1). Dividing by 5.0, the number of cities,
 gives the five-city mean for each day. In Rust the axis is written out:
 `sum::<1>()`, or `+[1]` in the macro.
+
+**Symbols**
+
+```rust,ignore
+ag!(>#.x - <#.x)
+```
 
 **Glyph**
 
@@ -198,6 +231,12 @@ twenties and Oslo is near freezing.
 
 Reducing both axes is two calls. For `+` the order does not matter.
 
+**Symbols**
+
+```rust,ignore
+ag!(+#.+#x)
+```
+
 **Glyph**
 
 ```text
@@ -214,6 +253,12 @@ x.sum::<0>().sum::<1>()
 
 ```rust
 reduce!(+[1], reduce!(+[0], x))
+```
+
+**Symbols**
+
+```rust,ignore
+ag!(+#+#.x)
 ```
 
 **Glyph**
@@ -250,6 +295,12 @@ and would not compile; the working spelling is `+/+⌿x`.
 
 This is the longest pipeline in the example: one composed function that
 reshapes two weeks into two weekly means per city.
+
+**Symbols**
+
+```rust,ignore
+ag!((+#.(~x).reshape::<10, 7>()).reshape::<5, 2>() / 7.0)
+```
 
 **Glyph**
 
@@ -307,6 +358,12 @@ let a = x.zip_with(&mean.broadcast(), Sub);
 
 The spell itself is a two-function train:
 
+**Symbols**
+
+```rust,ignore
+ag!(>#+#:a)
+```
+
 **Glyph**
 
 ```text
@@ -357,6 +414,12 @@ x.max::<0>().zip_with(&x.min::<0>(), Sub)
 ```rust
 reduce!(+[1], x)
 reduce!(+, x, axis = 1)   // deprecated spelling, same glyph
+```
+
+**Symbols**
+
+```rust,ignore
+ag!(>#+#:a)
 ```
 
 **Glyph**

@@ -2,8 +2,9 @@
 
 *Project codename: Iota. Crate name: `arrayglyph`.*
 
-`arrayglyph` is an APL-inspired array vocabulary embedded in stable Rust. It has
-three layers:
+`arrayglyph` is an APL-inspired array vocabulary embedded in stable Rust. Its
+main compact form is the **symbol notation**, `ag!(…)` (§8.1). It has three
+layers:
 
 1. **`Array<T, ROWS, COLS>`**, an owned, `Vec`-backed array whose shape is part
    of its type, so shape mismatches are compile errors.
@@ -15,7 +16,8 @@ three layers:
 3. **A pretty-printer** (`arrayglyph::printer` + the `arrayglyph-fmt` binary)
    that turns dense glyph notation (`+/(a × b)`) into the verbose Rust it stands
    for (`a.zip_with(&b, Mul).sum::<1>()`, or `reduce!(+[1], a.zip_with(&b, Mul))`
-   in macro style), and back again. Glyphs are the primary notation.
+   in macro style), and back again. Glyphs are a display view: what a person
+   reads in comments and printer output.
 
 ---
 
@@ -38,33 +40,37 @@ and has 60 years of established meaning, so we don't have to invent a vocabulary
 * **Ownership.** Borrowed row/column views give APL-style slicing without copies
   or GC.
 
-## 3. The token-density argument (agents write glyphs, humans read Rust)
+## 3. The token-density argument (agents write symbols, humans read Rust)
 
 An AI agent that writes array code pays for every token it emits and reads.
-APL-style notation is very dense:
+Four expressions, in the spellings that could be written:
 
-| intent | glyph form | verbose Rust (what it means) |
-|---|---|---|
-| dot product | `+/(a × b)` | `a.zip_with(&b, Mul).sum::<1>()` |
-| running max | `⌈\v` | `v.cummax::<1>()` |
-| row sums of a matrix product | `+/(a +.× b)` | `a.matmul(&b).sum::<1>()` |
-| column means | `+⌿m ÷ 3` | `m.sum::<0>().zip_with(&Array::splat(3), Div)` |
+| | notation | hand-written methods | printer's Rust | NumPy | glyphs |
+|---|---|---|---|---|---|
+| column means | `+#x / 14.0` | `x.sum::<0>() / 14.0` | `x.sum::<0>().zip_with(&Array::splat(14.0), Div)` | `x.sum(axis=0) / 14.0` | `+⌿x ÷ 14.0` |
+| row range | `>#.x - <#.x` | `x.max::<1>() - x.min::<1>()` | `x.max::<1>().zip_with(&x.min::<1>(), Sub)` | `x.max(axis=1) - x.min(axis=1)` | `⌈/x - ⌊/x` |
+| peak running total | `>#+#:a` | `a.cumsum::<0>().max::<0>()` | `a.cumsum::<0>().max::<0>()` | `np.cumsum(a, axis=0).max(axis=0)` | `⌈⌿+⍀a` |
+| transpose, multiply | `~x @ y` | `x.transpose().matmul(&y)` | `x.transpose().matmul(&y)` | `x.T @ y` | `(⍉x) +.× y` |
+| **tokens, all four** | **22** (34 with `ag!( )`) | 39 | 52 | 42 | 39 |
 
-A hand-written loop version of the first row runs 5–8 lines. The intended
-workflow is:
+Tokens were counted with OpenAI's `o200k_base` encoding, each cell on its
+own and summed. This is four small expressions, not a study, and other
+tokenizers will give other numbers. The `ag!( )` wrapper costs three tokens
+per expression, so the saving inside a Rust file is much smaller than the
+bare notation suggests: 34 against 39 here. NumPy written positionally
+(`x.sum(0)`) would be shorter than the column shown.
 
-* **Agents emit glyph form.** It's short, regular, and has few ways to be wrong.
-  Shape errors still surface as compile errors once it's desugared.
-* **Humans inspect with the pretty-printer.** `arrayglyph-fmt --to-rust` expands
-  any glyph phrase into named, explicit method calls (`--style macro` for the
-  macro spelling, `--style both` to see glyph, method and macro side by side).
-  `--to-glyph` compresses canonical verbose Rust back down, so a reviewer can
-  switch views either way.
-* **What compiles is always ordinary Rust.** The glyph text is a notation layer.
-  It is not a second language with its own semantics.
+Glyphs save little over method calls in tokens, since each glyph is a
+multi-byte character. The gain is in the ASCII symbols, which are also the only
+compact form that compiles. The intended workflow is:
 
-The printer is the bridge that makes dense notation acceptable in a codebase
-humans still have to own.
+* **Agents write `ag!`.** It is short, it is checked by the compiler, and it
+  expands to the method calls, so shape errors still surface as compile errors.
+* **Humans read the symbols from one table** (README), or ask the printer for
+  the glyph and verbose Rust views of glyph text. The printer does not yet
+  read or write `ag!` symbols.
+* **What compiles is always ordinary Rust.** The notation is not a second
+  language with its own semantics.
 
 ## 4. The cultural tension
 
@@ -78,16 +84,16 @@ and this design doesn't pretend otherwise:
   about `2 × 3 + 4` are right. Composition, which APL gets implicitly from
   right-to-left scope, is an explicit, visible operator (`∘`, §7.2).
 
-* The **canonical, compiled form is verbose Rust**. Glyphs never hide a borrow,
-  an allocation, or a trait bound. The verbose form shows all of them.
+* The **compiled form is ordinary method calls**. `ag!` and the printer's
+  verbose Rust stand for the same calls.
 * The macros are deliberately **few and boring**. `reduce!(+[0], a)` expands
   to `a.reduce_axis::<0>(Add)`, the same as the named method `a.sum::<0>()`,
-  which you can also write directly. There are no custom operators and no
-  `proc-macro` parsing of glyph source in Phase 1.
+  which you can also write directly. `ag!` adds symbols without a
+  `proc-macro`: it is `macro_rules!` only.
 * Glyph notation lives in **strings, docs, comments, and agent output**, and the
   printer translates it. Rust's lexer rejects most APL glyphs (`×`, `⌈`, `⍴`)
   as tokens, so they can't appear inside `macro_rules!` input anyway. The macros
-  use ASCII spellings (`+ - * / max min`).
+  use ASCII spellings (`+ - * / max min`, and `ag!`'s `+# ># <#`).
 
 Some Rustaceans will still find `+/(a × b)` alien. The bet is that a reversible
 printer turns the notation into a reading aid rather than a dialect.
@@ -402,11 +408,34 @@ compile error with an `on_unimplemented` note. `prof::format_line` is public
 so the report format is testable. It is deliberately not a benchmark
 harness: one run, wall-clock time, no warm-up (use criterion for that).
 
+### 8.1 The symbol notation, `ag!`
+
+`ag!(expr)` expands one array expression to method calls. The symbol table is
+in the README and in the macro's documentation. The choices behind it:
+
+* **`#` marks a reduction** because no Rust operator contains it, so `+#`
+  cannot be confused with `+`. The character before it names the function, `.`
+  after it means "along the rows", `:` means "running".
+* **`~` and `@`** are tokens Rust's expression grammar does not use. `@`
+  binds like `*`, left to right.
+* **Rust operators keep their meaning and precedence**, so nothing needs to be
+  relearned and a non-array expression inside `ag!` is unchanged.
+* **Left folds**, like `reduce!`.
+* **`macro_rules!` only**, a token muncher that writes flat Rust tokens and
+  lets Rust apply its own precedence. It costs about two steps of the
+  recursion limit per operand, which is why very long expressions need a
+  `let` (sizes are in the macro's documentation).
+* **Unknown syntax is an error that lists the symbols.** `{ … }` is the way
+  through for other Rust.
+
+Today each symbol is one method call, so every intermediate result is its own
+array. Building one loop from the whole expression is on the roadmap.
+
 ## 9. Pretty-printer
 
 `arrayglyph::printer::{glyph_to_rust, glyph_to_rust_with, rust_to_glyph,
-Style}`, plus the `arrayglyph-fmt` CLI. Glyphs are the primary notation; the
-Rust is what they stand for.
+Style}`, plus the `arrayglyph-fmt` CLI. It converts between glyph text and
+verbose Rust. It does not yet read or write `ag!` symbols.
 
 * **Glyph → Rust (desugaring).** This is a hand-written lexer plus a
   precedence-climbing parser for §7.1. Infix levels are folded left. Prefix
@@ -528,6 +557,9 @@ broadcasting, forks and `≢`, argmax, comparisons, labelled results).
 
 **Phase 2**
 
+* **Symbols in the printer**: parse and print the `ag!` notation, with round
+  trips against glyph text.
+* **One loop per `ag!` expression**, without temporary arrays.
 * **Outer and inner product macros.** `outer!(*, a, b)` (`a ∘.× b`) and a
   general `inner!(+, *, a, b)` (`a +.× b` with any pair of functions; today
   only `+.×` / `matmul` exists).

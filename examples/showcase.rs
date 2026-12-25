@@ -32,6 +32,12 @@ fn squash(s: &str) -> String {
 /// Prints a glyph expression and the verbose Rust the printer turns it into,
 /// checks that this Rust is exactly the code written after `=>`, then runs it.
 macro_rules! show {
+    ($glyph:literal, $symbols:expr => $($rust:tt)*) => {{
+        let value = show!($glyph => $($rust)*);
+        println!("  ag     │ {}", stringify!($symbols));
+        assert_eq!($symbols, value, "symbols and glyph disagree");
+        value
+    }};
     ($glyph:literal => $($rust:tt)*) => {{
         let printed = glyph_to_rust($glyph).expect("valid glyph");
         assert_eq!(squash(&printed), squash(stringify!($($rust)*)), "printer drifted");
@@ -81,10 +87,11 @@ fn main() {
 
     // ── Axis 0: one result per city ─────────────────────────────────────────
     heading("1 · Per city: reduce down each column (axis 0)");
-    let mean = show!("+⌿x ÷ 14.0" => x.sum::<0>().zip_with(&Array::splat(14.0), Div));
+    let mean =
+        show!("+⌿x ÷ 14.0", ag!(+#x / 14.0) => x.sum::<0>().zip_with(&Array::splat(14.0), Div));
     assert_eq!(mean, x.mean::<0>()); // the `mean::<0>()` helper says the same thing
-    let hi = show!("⌈⌿x" => x.max::<0>());
-    let range = show!("⌈⌿x - ⌊⌿x" => x.max::<0>().zip_with(&x.min::<0>(), Sub));
+    let hi = show!("⌈⌿x", ag!(>#x) => x.max::<0>());
+    let range = show!("⌈⌿x - ⌊⌿x", ag!(>#x - <#x) => x.max::<0>().zip_with(&x.min::<0>(), Sub));
     println!();
     header(cities);
     labelled("mean", cities, mean.as_slice());
@@ -93,8 +100,9 @@ fn main() {
 
     // ── Axis 1: one result per day ──────────────────────────────────────────
     heading("2 · Per day: reduce along each row (axis 1)");
-    let daily = show!("+/x ÷ 5.0" => x.sum::<1>().zip_with(&Array::splat(5.0), Div));
-    let spread = show!("⌈/x - ⌊/x" => x.max::<1>().zip_with(&x.min::<1>(), Sub));
+    let daily =
+        show!("+/x ÷ 5.0", ag!(+#.x / 5.0) => x.sum::<1>().zip_with(&Array::splat(5.0), Div));
+    let spread = show!("⌈/x - ⌊/x", ag!(>#.x - <#.x) => x.max::<1>().zip_with(&x.min::<1>(), Sub));
     println!(
         "\n  {:<14}{:>12}  {:>18}",
         "", "5-city mean", "warmest − coldest"
@@ -104,8 +112,8 @@ fn main() {
     }
 
     // Both axes is two calls, and the order doesn't matter for `+`.
-    let total = show!("+/+⌿x" => x.sum::<0>().sum::<1>()).item();
-    let total2 = show!("+⌿+/x" => x.sum::<1>().sum::<0>()).item();
+    let total = show!("+/+⌿x", ag!(+#.+#x) => x.sum::<0>().sum::<1>()).item();
+    let total2 = show!("+⌿+/x", ag!(+#+#.x) => x.sum::<1>().sum::<0>()).item();
     assert!((total - total2).abs() < 1e-9);
     println!(
         "  grand mean over all {} readings: {:.2} °C",
@@ -123,7 +131,7 @@ fn main() {
     //   5 2⍴   10×1 → 5×2    back to one row per city, one column per week
     // and then ÷ 7.0 turns totals into means. Every intermediate shape is a
     // type, so a wrong reshape here would not compile.
-    let weekly = show!("(5 2⍴ ∘ +/ ∘ 10 7⍴ ∘ ⍉) x ÷ 7.0"
+    let weekly = show!("(5 2⍴ ∘ +/ ∘ 10 7⍴ ∘ ⍉) x ÷ 7.0", ag!((+#.(~x).reshape::<10, 7>()).reshape::<5, 2>() / 7.0)
         => train![reshape(5, 2), reduce(+[1]), reshape(10, 7), transpose]
             .call(&x)
             .zip_with(&Array::splat(7.0), Div));
@@ -148,7 +156,7 @@ fn main() {
     let a = x.zip_with(&mean.broadcast(), Sub);
     // (⌈⌿ ∘ +⍀) a: running total of the anomaly down each column, then the
     // largest value it reaches: how far above "normal" the warmest spell got.
-    let spell = show!("(⌈⌿ ∘ +⍀) a" => train![reduce(max[0]), scan(+[0])].call(&a));
+    let spell = show!("(⌈⌿ ∘ +⍀) a", ag!(>#+#:a) => train![reduce(max[0]), scan(+[0])].call(&a));
     let peak = cities
         .iter()
         .zip(spell.as_slice())

@@ -1,7 +1,8 @@
 //! Reductions and scans along axis 0 (down each column) and axis 1 (along
 //! each row). The axis is always written: as a bracket in the macros,
 //! `reduce!(+[0], m)` (APL's `+/[0] m`), or as a const generic in the named
-//! methods, `m.sum::<0>()`.
+//! methods, `m.sum::<0>()`. The symbol notation says it shortest: `ag!(+#m)`
+//! down the columns, `ag!(+#.m)` along the rows.
 //!
 //! Run with `cargo run --example reduce_axis`.
 
@@ -28,6 +29,13 @@ fn main() {
         "reduce!(+[1], m)  m.sum::<1>()  +/m   shape {:?}\n{rows}\n",
         rows.shape()
     );
+
+    // The same in symbols: `#` runs down the columns, `#.` along the rows.
+    assert_eq!(ag!(+#m), cols);
+    assert_eq!(ag!(+#.m), rows);
+    assert_eq!(ag!(-#m), reduce!(-[0], m));
+    assert_eq!(ag!(+#:m), m.cumsum::<0>());
+    assert_eq!(ag!(*#:.m), scan!(*[1], m));
 
     // Both axes is two calls.
     let total = cols.sum::<1>().item(); // glyph +/+⌿m

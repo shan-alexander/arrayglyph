@@ -13,10 +13,13 @@
 //! * [`mod@train`] has function values and composition `∘`. [`train!`] writes a
 //!   flat train in glyph order: `(+/ ∘ ⍉) m` is
 //!   `train![reduce(+[1]), transpose].call(&m)`.
+//! * [`ag!`] writes a whole array expression in short symbols: `+#x` sums down
+//!   the columns, `>#.x` takes the maximum of each row, `~x` transposes and
+//!   `x @ y` multiplies. This is the main compact form.
 //! * [`prof!`] times an expression and prints its shape to stderr.
 //! * [`printer`] translates glyph notation (`+/(a × b)`) to verbose Rust
 //!   (`a.zip_with(&b, Mul).sum::<1>()`, or `reduce!(+[1], …)` in macro
-//!   style) and back. Glyphs are the primary notation.
+//!   style) and back. Glyphs are a display view.
 //!
 //! ```
 //! use arrayglyph::prelude::*;
@@ -32,6 +35,7 @@
 //! assert_eq!(m.sum::<0>().as_slice(), &[5, 7, 9]);       // +⌿m  per column
 //! assert_eq!(reduce!(+[1], m).as_slice(), &[6, 15]);     // +/m  per row
 //! assert_eq!(m.cumsum::<1>().as_slice(), &[1, 3, 6, 4, 9, 15]); // +\m
+//! assert_eq!(ag!(+#.m).as_slice(), &[6, 15]);           // the same as symbols
 //! ```
 //!
 //! See `DESIGN.md` in the repository for the full design and roadmap.

@@ -10,13 +10,14 @@ fn main() {
     let prices: Array<f64, 2, 3> = Array::from_rows([[9.5, 12.0, 3.25], [4.0, 4.0, 10.0]]);
     let qty: Array<f64, 2, 3> = Array::from_rows([[2.0, 1.0, 4.0], [3.0, 0.0, 1.0]]);
 
-    // +/(prices × qty)     (per-row totals)
-    let totals = prices.zip_with(&qty, Mul).sum::<1>();
-    assert_eq!(totals, reduce!(+[1], prices.zip_with(&qty, Mul))); // macro spelling
+    // Per-row totals, in symbols: multiply, then sum along each row.
+    let totals = ag!(+#.(&prices * &qty));
+    assert_eq!(totals, prices.zip_with(&qty, Mul).sum::<1>()); // as methods
+    assert_eq!(totals, reduce!(+[1], prices.zip_with(&qty, Mul))); // as a macro
     println!("totals per order (+/(prices × qty)):\n{totals}\n");
 
     // ⌈\ running max along each row
-    println!("running max (⌈\\prices):\n{}\n", prices.cummax::<1>());
+    println!("running max (⌈\\prices):\n{}\n", ag!(>#:.prices));
 
     // Left to right, like Rust: -/ 1 2 3 = (1 - 2) - 3 = -4
     println!(
@@ -26,7 +27,7 @@ fn main() {
 
     // Matrix product; the inner dimension is checked at compile time.
     let m = iota::<6>().reshape::<2, 3>();
-    let mmt = m.matmul(&m.transpose());
+    let mmt = ag!(m @ ~m);
     println!("\nm +.× ⍉m where m←2 3⍴⍳6:\n{mmt}\n");
 
     // Explicit composition: (+/ ∘ ⍉) applies ⍉ first, then +/.

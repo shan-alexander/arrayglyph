@@ -8,9 +8,55 @@ convention) is still a sketch and not implemented. Where an older example
 below used the keyword form for reductions or trains, it has been updated to
 the decided form.
 
-## 0. Decided and implemented (S, 2026-11-26)
+## 0. What an agent should emit today
 
-What an agent should emit today:
+Write `ag!(…)`. It is the compact form that compiles.
+
+```text
+use arrayglyph::{ag, Array};     // x: Array<f64, R, C>
+```
+
+| symbols | meaning | method form |
+|---|---|---|
+| `+#x` `*#x` `>#x` `<#x` | sum, product, max, min **down columns** (`R×C → 1×C`) | `x.sum::<0>()`, `prod`, `max`, `min` |
+| `-#x` `/#x` | left fold by `-`, `/` down columns | `x.reduce_axis::<0>(Sub)`, `(Div)` |
+| `+#.x` (any of the six) | the same **along rows** (`R×C → R×1`) | `x.sum::<1>()`, … |
+| `+#:x` `*#:x` `>#:x` `<#:x` | running result down columns (keeps shape) | `x.cumsum::<0>()`, `cumprod`, `cummax`, `cummin` |
+| `-#:x` `/#:x` | running left fold by `-`, `/` | `x.scan_axis::<0>(Sub)`, `(Div)` |
+| `+#:.x` (any of the six) | running result along rows | `x.cumsum::<1>()`, … |
+| `~x` | transpose | `x.transpose()` |
+| `x @ y` | matrix product, `(R×C) @ (C×K) → R×K` | `x.matmul(&y)` |
+| `+ - * / %` | elementwise; a scalar goes on the right | Rust's operators |
+
+* Tightest first: calls and indexing, then prefixes (`#` forms, `~`, unary
+  `-`), then `* / % @` left to right, then `+ -`.
+* A call binds before a prefix: `+#x.f()` is the sum of `x.f()`. Write
+  `(+#.v).item()` to get a scalar out.
+* Every reduction folds left: `-#.` of `a b c` is `(a - b) - c`.
+* A vector is `1×N`: use `+#.v`, not `+#v` (a compile error).
+* `+ - * /` take their array operands, as in any Rust. Write `&x - &y` to
+  keep them. Reductions, `~` and `@` only borrow.
+* A second symbol needs its own operator: `a - +#b`.
+* Give float data a type (`1.0_f64`) when a scalar is involved.
+* Comparisons, `as`, closures and other Rust go inside `{ }`:
+  `ag!(+#x.map({|v| v * v}))`.
+* No symbols yet for reshape, shape, iota or trains: call the methods, e.g.
+  `ag!(+#.iota::<6>().reshape::<2, 3>())`.
+
+Common phrases:
+
+| intent | write |
+|---|---|
+| column means of 14 rows | `ag!(+#x / 14.0)` |
+| row range | `ag!(>#.x - <#.x)` |
+| peak running total per column | `ag!(>#+#:x)` |
+| dot product of two vectors | `ag!((+#.(&a * &b)).item())` |
+| Gram matrix | `ag!(~x @ x)` |
+| grand total | `ag!((+#.+#x).item())` |
+
+## 0.1 Spellings behind the symbols (S, 2026-11-26)
+
+The methods, macros and glyphs that the symbols sit beside:
 
 | intent | glyph | canonical Rust (method style, printer default) | macro style |
 |---|---|---|---|
@@ -39,14 +85,14 @@ Rules that follow from the decisions:
 * **Printer default is method style** (`glyph_to_rust`); macro style via
   `glyph_to_rust_with(src, Style::Macro)` or `arrayglyph-fmt --style macro`;
   `--style both` prints glyph, method and macro lines (this answers §6
-  Q5). Glyphs remain the primary notation.
+  Q5). The printer does not yet cover `ag!` symbols.
 * **Operator tokens** in the implemented macros are `+ - * / max min`. The
   word aliases (`add`, `mul`, …) below are still only a sketch.
 
 Agents writing arrayglyph care about **unambiguous syntax**, **predictable
 errors**, and **parseable docs**, not APL nostalgia. This sketch makes
-explicit **keyword forms** the primary public names. Glyph notation is a
-shorthand: macros or the pretty-printer expand it into those keyword forms,
+explicit **keyword forms** the primary public names. Glyph notation was
+the planned shorthand (`ag!` in §0 is now the compact form): macros or the pretty-printer expand it into those keyword forms,
 and the keyword forms expand to the methods that already exist
 (`reduce_axis::<K>`, `compose(f, g).call(&x)`, …).
 

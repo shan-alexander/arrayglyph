@@ -2,15 +2,62 @@
 
 APL-inspired, compile-time-shaped arrays for Rust. *(Project codename: Iota.)*
 
-`arrayglyph` gives a Rust program the dense vocabulary of APL — `+⌿x` for
-column sums, `⌈/x - ⌊/x` for a row-wise range, `(⌈⌿ ∘ +⍀) a` for a named
-pipeline — while compiling to ordinary Rust. The shape of every array lives
-in the type (`Array<T, ROWS, COLS>`), so a mismatch is a **compile error**,
-not a panic or a wrong answer. A bidirectional pretty-printer turns the
-glyphs into verbose Rust and back, so a reviewer can read either view.
+`arrayglyph` gives a Rust program the dense vocabulary of APL — `ag!(+#x)`
+for column sums, `ag!(>#.x - <#.x)` for a row-wise range, `ag!(>#+#:a)` for
+the largest running total — while compiling to ordinary Rust. The shape of
+every array lives in the type (`Array<T, ROWS, COLS>`), so a mismatch is a
+**compile error**, not a panic or a wrong answer. APL-style glyphs
+(`+⌿x`, `⌈/x`) remain as a display view, which a pretty-printer turns into
+verbose Rust and back.
 
 The crate is a Phase 1 prototype. It is not published to crates.io
 (`publish = false`). Add it as a git dependency; see [Install](#install-and-usage).
+
+## The notation on one screen
+
+`ag!(…)` takes one expression. `#` marks a reduction, the character before
+it names the function, and the characters after it say which way it runs.
+
+| symbols | meaning | method form |
+|---|---|---|
+| `+#x` `*#x` `>#x` `<#x` | sum, product, max, min **down columns** (`R×C → 1×C`) | `x.sum::<0>()`, `prod`, `max`, `min` |
+| `-#x` `/#x` | left fold by `-`, `/` down columns | `x.reduce_axis::<0>(Sub)`, `(Div)` |
+| `+#.x` (any of the six) | the same **along rows** (`R×C → R×1`) | `x.sum::<1>()`, … |
+| `+#:x` `*#:x` `>#:x` `<#:x` | running result down columns (keeps shape) | `x.cumsum::<0>()`, `cumprod`, `cummax`, `cummin` |
+| `-#:x` `/#:x` | running left fold by `-`, `/` | `x.scan_axis::<0>(Sub)`, `(Div)` |
+| `+#:.x` (any of the six) | running result along rows | `x.cumsum::<1>()`, … |
+| `~x` | transpose | `x.transpose()` |
+| `x @ y` | matrix product, `(R×C) @ (C×K) → R×K` | `x.matmul(&y)` |
+| `+ - * / %` | elementwise; a scalar goes on the right | Rust's operators |
+
+* Tightest first: calls and indexing, then prefixes (`#` forms, `~`, unary
+  `-`), then `* / % @` left to right, then `+ -`.
+* A call binds before a prefix: `+#x.f()` is the sum of `x.f()`. Write
+  `(+#.v).item()` to get a scalar out.
+* Every reduction folds left: `-#.` of `a b c` is `(a - b) - c`.
+* A vector is `1×N`: use `+#.v`, not `+#v` (a compile error).
+* `+ - * /` take their array operands, as in any Rust. Write `&x - &y` to
+  keep them. Reductions, `~` and `@` only borrow.
+* A second symbol needs its own operator: `a - +#b`.
+* Give float data a type (`1.0_f64`) when a scalar is involved.
+* Comparisons, `as`, closures and other Rust go inside `{ }`:
+  `ag!(+#x.map({|v| v * v}))`.
+* No symbols yet for reshape, shape, iota or trains: call the methods, e.g.
+  `ag!(+#.iota::<6>().reshape::<2, 3>())`.
+
+```rust
+use arrayglyph::{ag, Array};
+
+let x = Array::from_rows([[1.0_f64, 2.0, 3.0], [4.0, 5.0, 6.0]]);
+assert_eq!(ag!(+#x / 2.0).as_slice(), &[2.5, 3.5, 4.5]); // column means
+assert_eq!(ag!(>#.x - <#.x).as_slice(), &[2.0, 2.0]); // row ranges
+assert_eq!(ag!(>#+#:x).as_slice(), &[5.0, 7.0, 9.0]); // peak running total
+assert_eq!(ag!(x @ ~x).shape(), (2, 2)); // transpose, matrix product
+```
+
+The full rules, including the size at which a very long expression needs a
+higher `recursion_limit`, are in the documentation of
+[`ag!`](src/symbols.rs).
 
 ## Why it exists
 
@@ -44,32 +91,42 @@ The point is not to make Rust look like APL. It is to make a certain class
 of array programs shorter to write, harder to get wrong, and easier for a
 human to audit.
 
-## Agents write glyphs, humans read Rust
+## Written for agents, reviewed by people
 
-The crate is designed with **AI agents as the primary authors** of array
-code, and humans as the primary reviewers.
+The crate is designed with **AI agents as frequent authors** of array code
+and humans as the reviewers. An agent pays for every token it emits and
+reads back, and a short, regular notation leaves fewer places to be wrong.
+How much it saves, measured on four expressions:
 
-An agent pays for every token it emits and every token it reads back. A
-column-mean, a range, or a four-stage pipeline is a dozen characters of
-glyph text, or a screenful of loops. Dense, regular notation has fewer
-places to be wrong, and the same phrase means the same thing every time.
+| | notation | hand-written methods | printer's Rust | NumPy | glyphs |
+|---|---|---|---|---|---|
+| column means | `+#x / 14.0` | `x.sum::<0>() / 14.0` | `x.sum::<0>().zip_with(&Array::splat(14.0), Div)` | `x.sum(axis=0) / 14.0` | `+⌿x ÷ 14.0` |
+| row range | `>#.x - <#.x` | `x.max::<1>() - x.min::<1>()` | `x.max::<1>().zip_with(&x.min::<1>(), Sub)` | `x.max(axis=1) - x.min(axis=1)` | `⌈/x - ⌊/x` |
+| peak running total | `>#+#:a` | `a.cumsum::<0>().max::<0>()` | `a.cumsum::<0>().max::<0>()` | `np.cumsum(a, axis=0).max(axis=0)` | `⌈⌿+⍀a` |
+| transpose, multiply | `~x @ y` | `x.transpose().matmul(&y)` | `x.transpose().matmul(&y)` | `x.T @ y` | `(⍉x) +.× y` |
+| **tokens, all four** | **22** (34 with `ag!( )`) | 39 | 52 | 42 | 39 |
 
-That density is only acceptable in a codebase people still have to own if
-it can be opened up. The pretty-printer is the bridge:
+Tokens were counted with OpenAI's `o200k_base` encoding, each cell on its
+own and summed. This is four small expressions, not a study, and other
+tokenizers will give other numbers. The `ag!( )` wrapper costs three tokens
+per expression, so the saving inside a Rust file is much smaller than the
+bare notation suggests: 34 against 39 here. NumPy written positionally
+(`x.sum(0)`) would be shorter than the column shown.
 
-* An agent (or a person) writes glyph notation: `+⌿x ÷ 14.0`.
+For a reviewer, the symbols are read with the table above. The glyph view
+and the verbose Rust are two further spellings that the pretty-printer
+converts between:
+
 * `arrayglyph-fmt --to-rust` — or `glyph_to_rust` in library form — expands
-  it to named, explicit Rust: `x.sum::<0>().zip_with(&Array::splat(14.0), Div)`.
-* `--style macro` gives the equally explicit macro spelling
-  `reduce!(+[0], x).zip_with(&Array::splat(14.0), Div)`.
+  `+⌿x ÷ 14.0` to `x.sum::<0>().zip_with(&Array::splat(14.0), Div)`.
+* `--style macro` gives `reduce!(+[0], x).zip_with(&Array::splat(14.0), Div)`.
 * `--style both` prints the glyph and both Rust spellings side by side.
-* `--to-glyph` compresses canonical Rust back to glyphs, so a reviewer can
-  switch views either way.
+* `--to-glyph` compresses canonical Rust back to glyphs.
 
-What compiles is always ordinary Rust, with visible borrows, const-generic
-axes, and trait bounds. Glyphs never hide an allocation or a type. The
-agent writes the dense form; the printer shows a person what it stands for;
-the type checker keeps both honest.
+The printer does not yet read or write the `ag!` symbols.
+
+What compiles is always ordinary Rust, with const-generic axes and trait
+bounds; the type checker keeps the dense form honest.
 
 ## When to reach for it (and when not to)
 
@@ -103,14 +160,17 @@ Idiomatic Rust is the better tool when:
 * You already have a numerical stack (`ndarray`, `nalgebra`, a GPU
   library) and the job is heavy linear algebra, not clearly-shaped
   reductions. arrayglyph is a vocabulary and a type, not a BLAS.
-* You would rather never look at a Unicode glyph. The macros and methods
-  work without them, but the crate’s intended notation *is* the glyphs.
+* You would rather write every call out. The methods and macros work without
+  the symbols.
 
 A fair summary: use it for small, dense, fixed-shape array programs where
 getting the axis right matters. Do not use it as a general replacement for
 `Vec`, and do not expect it to be a NumPy or an APL interpreter.
 
-## A short APL primer
+## A short APL primer (the glyph view)
+
+Glyphs cannot be typed into Rust code (the lexer rejects `×` and `⌈`), so
+they live in strings, comments and printer output. Write code with `ag!`.
 
 You do not need to know APL to read the rest of this page, but you do need
 the dozen glyphs the crate uses and three rules that are *not* quite APL’s.
@@ -229,6 +289,8 @@ assert_eq!(m.sum::<0>().as_slice(), &[5, 7, 9]);      // +⌿m    2×3 → 1×3
 assert_eq!(m.sum::<1>().as_slice(), &[6, 15]);         // +/m    2×3 → 2×1
 assert_eq!(m.sum::<0>().sum::<1>().item(), 21);        // +/+⌿m  two axes
 assert_eq!(reduce!(+[0], m), m.sum::<0>());            // same thing, as a macro
+assert_eq!(ag!(+#m), m.sum::<0>());                    // and in symbols
+assert_eq!(ag!(+#.+#m).item(), 21);
 ```
 
 The same work as iterators over `Vec<Vec<_>>` is not long, but the shape
@@ -296,6 +358,12 @@ let means: Vec<f64> = (0..5)
     .collect();
 ```
 
+**Symbols**
+
+```rust,ignore
+ag!(+#x / 14.0)
+```
+
 **Glyph, and what it stands for**
 
 ```text
@@ -343,6 +411,12 @@ let range: Vec<f64> = (0..5)
             - col.fold(f64::INFINITY, f64::min)
     })
     .collect();
+```
+
+**Symbols**
+
+```rust,ignore
+ag!(>#x - <#x)
 ```
 
 **Glyph, and what it stands for**
@@ -394,6 +468,13 @@ let spread: Vec<f64> = rows
     .collect();
 ```
 
+**Symbols**
+
+```rust,ignore
+ag!(+#.x / 5.0)
+ag!(>#.x - <#.x)
+```
+
 **Glyph, and what it stands for**
 
 ```text
@@ -438,6 +519,7 @@ Reducing both axes is two calls. For `+` the order does not matter.
 | | first columns, then that row | first rows, then that column |
 |---|---|---|
 | Glyph | `+/+⌿x` | `+⌿+/x` |
+| Symbols | `ag!(+#.+#x)` | `ag!(+#+#.x)` |
 | Method style | `x.sum::<0>().sum::<1>()` | `x.sum::<1>().sum::<0>()` |
 | Macro style | `reduce!(+[1], reduce!(+[0], x))` | `reduce!(+[0], reduce!(+[1], x))` |
 
@@ -467,6 +549,12 @@ The longest pipeline in the showcase: two weekly means per city, written
 as one composed function. The glyph is read **right to left inside the
 parentheses** (because `∘` applies the right-hand side first). The
 `train!` list is in the same order.
+
+In symbols (there is none for reshape, so it is a method call):
+
+```rust,ignore
+ag!((+#.(~x).reshape::<10, 7>()).reshape::<5, 2>() / 7.0)
+```
 
 ```text
 (5 2⍴ ∘ +/ ∘ 10 7⍴ ∘ ⍉) x ÷ 7.0
@@ -555,6 +643,12 @@ for j in 0..5 {
         }
     }
 }
+```
+
+**Symbols**
+
+```rust,ignore
+ag!(>#+#:a)
 ```
 
 **Glyph, and what it stands for**
@@ -721,7 +815,8 @@ The binary can also be installed with
 ## Status and roadmap
 
 **Phase 1** (this milestone) is a working prototype: `Array<T, R, C>`,
-views, elementwise ops, matmul, transpose, reshape, axis-explicit
+views, elementwise ops, matmul, transpose, reshape, the `ag!` symbol
+notation, axis-explicit
 reductions and scans (`m.sum::<K>()`, `reduce!(+[K], m)` and the `cum*` /
 `prod` / `max` / `min` family), flat `train![…]`, `prof!`, the
 bidirectional printer with method and macro styles, and the
@@ -730,7 +825,8 @@ bidirectional printer with method and macro styles, and the
 precision-aware `Display`, and `table::Table`, a small labelled-CSV
 loader that checks the data’s shape once at load time.
 
-**Phase 2** is planned to add a general inner product and outer product
+**Phase 2** is planned to add the `ag!` symbols to the printer, one loop per
+`ag!` expression with no temporary arrays, a general inner product and outer product
 (`a ∘.× b`), forks and atops such as `(+/ ÷ ≢)`, optional Rayon
 parallel variants for associative reductions, richer span rendering in
 the printer, and property tests against a loop-level reference.
