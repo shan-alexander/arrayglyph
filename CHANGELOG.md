@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+* The pretty-printer reads and writes the `ag!` symbols:
+  `Expr::parse_symbols`, `Expr::to_symbols`, `glyph_to_symbols`,
+  `symbols_to_glyph`, and `arrayglyph-fmt --to-symbols` and
+  `--from <glyph|rust|symbols>`.
+
 ## 0.1.0
 
 The first release. Needs Rust 1.85 or later.

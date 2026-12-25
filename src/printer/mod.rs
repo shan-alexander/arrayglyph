@@ -12,6 +12,11 @@
 //!   such as `reduce!(+, m, axis = 1)`, `x.reduce_axis::<1>(Add)` and
 //!   `compose(…)`) back to glyphs.
 //!
+//! * [`glyph_to_symbols`] and [`symbols_to_glyph`] convert to and from the
+//!   [`ag!`](crate::ag) symbols: `+⌿m` is `+#m`. [`Expr::to_symbols`] and
+//!   [`Expr::parse_symbols`] do the same for a parsed expression, so Rust
+//!   text can be turned into symbols too.
+//!
 //! Both styles **always write the axis**, so the result shape is visible.
 //!
 //! ```
@@ -76,6 +81,7 @@
 mod glyph;
 mod rust;
 mod span;
+mod symbols;
 
 /// Which Rust spelling [`glyph_to_rust_with`] and [`Expr::to_rust_styled`]
 /// emit for reductions and scans. Everything else (`zip_with`, `matmul`,
@@ -495,6 +501,66 @@ impl Expr {
         rust::parse(src)
     }
 
+    /// Parses the notation inside [`ag!`](crate::ag), without the `ag!( )`.
+    ///
+    /// It reads the part of the notation that has a glyph form: `#`
+    /// reductions and scans, `~`, `@`, `+ - * /`, variables, unsuffixed
+    /// numbers, parentheses, and the calls that [`Expr::parse_rust`] reads.
+    /// `&` is accepted and dropped, since it doesn't change the value.
+    ///
+    /// Reading is a little looser than the macro: a number may also stand on
+    /// the left of an operator. Printing it back gives the `Array::splat`
+    /// form that compiles.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ParseError`] for malformed text and for valid notation with
+    /// no glyph form, such as `%`, unary `-` on an array, `{ }` and
+    /// `1.0_f64`.
+    ///
+    /// ```
+    /// use arrayglyph::printer::Expr;
+    /// let e = Expr::parse_symbols("+#((&x - &y) * &x) / 2.0").unwrap();
+    /// assert_eq!(e.to_glyph(), "+⌿((x - y) × x) ÷ 2.0");
+    /// assert_eq!(e.to_symbols(), "+#((&x - y) * &x) / 2.0");
+    ///
+    /// let err = Expr::parse_symbols("a +#b").unwrap_err();
+    /// assert!(err.message.contains("its own operator"));
+    /// assert_eq!(err.span.start.col, 3);
+    /// ```
+    pub fn parse_symbols(src: &str) -> Result<Expr, ParseError> {
+        symbols::parse(src)
+    }
+
+    /// Renders the notation that goes inside [`ag!`](crate::ag).
+    ///
+    /// `+ - * /` take their operands by value, so a variable that occurs more
+    /// than once is written `&x` there. A variable that occurs once is moved.
+    /// Max and min of two arrays have no symbol and print as
+    /// `a.zip_with(&b, Max)`.
+    ///
+    /// `reshape` also takes its array by value, and is printed as in
+    /// [`Expr::to_rust`]: if a variable is reshaped and used again, clone it
+    /// by hand before compiling the text.
+    ///
+    /// ```
+    /// use arrayglyph::printer::Expr;
+    /// let sym = |g| Expr::parse_glyph(g).unwrap().to_symbols();
+    /// assert_eq!(sym("⌈/m - ⌊/m"), ">#.m - <#.m");
+    /// assert_eq!(sym("⌈⌿+⍀m"), ">#+#:m");
+    /// assert_eq!(sym("(x - y) × x"), "(&x - y) * &x");
+    /// assert_eq!(sym("(⍉x) +.× y"), "~x @ y");
+    /// assert_eq!(sym("a ⌈ b + 1"), "a.zip_with(&b, Max) + 1");
+    /// assert_eq!(sym("+/2 3⍴⍳6"), "+#.iota::<6>().reshape::<2, 3>()");
+    ///
+    /// // A scalar goes on the right of an operator; elsewhere it is an array.
+    /// assert_eq!(sym("v × 2"), "v * 2");
+    /// assert_eq!(sym("2 × v"), "Array::splat(2) * v");
+    /// ```
+    pub fn to_symbols(&self) -> String {
+        symbols::print(self)
+    }
+
     /// Renders canonical glyph notation.
     ///
     /// ```
@@ -640,6 +706,39 @@ pub fn glyph_to_rust_with(src: &str, style: Style) -> Result<String, ParseError>
 /// ```
 pub fn rust_to_glyph(src: &str) -> Result<String, ParseError> {
     Ok(Expr::parse_rust(src)?.to_glyph())
+}
+
+/// Rewrites glyph notation in the [`ag!`](crate::ag) symbols, without the
+/// `ag!( )`. See [`Expr::to_symbols`].
+///
+/// # Errors
+///
+/// Returns [`ParseError`] if the glyph text is malformed or unsupported.
+///
+/// ```
+/// use arrayglyph::printer::glyph_to_symbols;
+/// assert_eq!(glyph_to_symbols("+⌿x ÷ 14.0").unwrap(), "+#x / 14.0");
+/// assert_eq!(glyph_to_symbols("+/(a × b)").unwrap(), "+#.(a * b)");
+/// ```
+pub fn glyph_to_symbols(src: &str) -> Result<String, ParseError> {
+    Ok(Expr::parse_glyph(src)?.to_symbols())
+}
+
+/// Rewrites [`ag!`](crate::ag) symbols, given without the `ag!( )`, in glyph
+/// notation. See [`Expr::parse_symbols`].
+///
+/// # Errors
+///
+/// Returns [`ParseError`] if the text is malformed or has no glyph form.
+///
+/// ```
+/// use arrayglyph::printer::symbols_to_glyph;
+/// assert_eq!(symbols_to_glyph(">#+#:a").unwrap(), "⌈⌿+⍀a");
+/// assert_eq!(symbols_to_glyph("~x @ y").unwrap(), "⍉x +.× y");
+/// assert!(symbols_to_glyph("a % b").is_err());
+/// ```
+pub fn symbols_to_glyph(src: &str) -> Result<String, ParseError> {
+    Ok(Expr::parse_symbols(src)?.to_glyph())
 }
 
 #[cfg(test)]
@@ -793,6 +892,29 @@ mod span_tests {
         let err = Expr::parse_rust("x\n  .reduce(Pow)").unwrap_err();
         assert_eq!(err.span.slice("x\n  .reduce(Pow)"), "Pow");
         assert_eq!((err.span.start.line, err.span.start.col), (2, 11));
+    }
+
+    #[test]
+    fn symbol_side_spans() {
+        let src = "+#(&a\n * b) - ⍳";
+        let err = Expr::parse_symbols(src).unwrap_err();
+        assert_eq!(err.span.slice(src), "⍳");
+        assert_eq!(lc(err.span.start), (2, 9));
+
+        let src = "+#(&a\n * b)";
+        let e = Expr::parse_symbols(src).unwrap();
+        assert_eq!(e.span.slice(src), src);
+        let ExprKind::Reduce(Func::Add, 0, body) = &e.kind else {
+            panic!("expected reduce")
+        };
+        assert_eq!(body.span.slice(src), "(&a\n * b)");
+        let ExprKind::Dyadic(Func::Mul, a, b) = &body.kind else {
+            panic!("expected product")
+        };
+        assert_eq!((a.span.slice(src), b.span.slice(src)), ("&a", "b"));
+
+        let err = Expr::parse_symbols("a + %#b").unwrap_err();
+        assert_eq!(err.span.slice("a + %#b"), "%#");
     }
 
     #[test]

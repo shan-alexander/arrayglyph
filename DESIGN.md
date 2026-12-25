@@ -67,8 +67,7 @@ compact form that compiles. The intended workflow is:
 * **Agents write `ag!`.** It is short, it is checked by the compiler, and it
   expands to the method calls, so shape errors still surface as compile errors.
 * **Humans read the symbols from one table** (README), or ask the printer for
-  the glyph and verbose Rust views of glyph text. The printer does not yet
-  read or write `ag!` symbols.
+  the glyph and verbose Rust views of the symbols (§9).
 * **What compiles is always ordinary Rust.** The notation is not a second
   language with its own semantics.
 
@@ -441,8 +440,8 @@ documentation lists the exact rules.
 ## 9. Pretty-printer
 
 `arrayglyph::printer::{glyph_to_rust, glyph_to_rust_with, rust_to_glyph,
-Style}`, plus the `arrayglyph-fmt` CLI. It converts between glyph text and
-verbose Rust. It does not yet read or write `ag!` symbols.
+glyph_to_symbols, symbols_to_glyph, Style}`, plus the `arrayglyph-fmt` CLI. It
+converts between glyph text, verbose Rust and the `ag!` symbols.
 
 * **Glyph → Rust (desugaring).** This is a hand-written lexer plus a
   precedence-climbing parser for §7.1. Infix levels are folded left. Prefix
@@ -456,8 +455,17 @@ verbose Rust. It does not yet read or write `ag!` symbols.
   `transpose`, `reshape`, `iota`, `splat`, and `train![…].call(&x)` forms.
   `glyph_to_rust` / `Expr::to_rust` use the default;
   `glyph_to_rust_with(src, style)` / `Expr::to_rust_styled(style)` choose.
-* **CLI.** `arrayglyph-fmt [--to-rust | --to-glyph] [--style
-  <method|macro|both>] [EXPR ...]`, built with clap's derive API (`clap` is
+* **Symbols.** `Expr::to_symbols` and `Expr::parse_symbols` write and read
+  what goes inside `ag!( )`, with the precedence of §8.1. All three notations
+  share one tree, so any of them converts to any other. Printing keeps to
+  text that compiles: a scalar is a bare number only on the right of
+  `+ - * /` and `Array::splat(n)` elsewhere, a variable used more than once
+  is borrowed where an operator would move it, and forms without a symbol
+  (elementwise max and min, `reshape`, `shape`, `iota`, trains) are the
+  method calls. The parser drops `&`, and rejects notation with no glyph form
+  (`%`, unary `-` on an array, `{ }`) with a span.
+* **CLI.** `arrayglyph-fmt [--to-rust | --to-glyph | --to-symbols] [--from
+  <glyph|rust|symbols>] [--style <method|macro|both>] [EXPR ...]`, built with clap's derive API (`clap` is
   the crate's one dependency). `--style` is a `ValueEnum`, default
   `method`; `both` prints three labelled lines (`glyph:`, `method:`,
   `macro:`). With `--to-glyph`, `method`/`macro` don't change the glyph
@@ -564,8 +572,6 @@ broadcasting, forks and `≢`, argmax, comparisons, labelled results).
 
 **Phase 2**
 
-* **Symbols in the printer**: parse and print the `ag!` notation, with round
-  trips against glyph text.
 * **More fusion in `ag!`**: outside reductions, and through `~` and calls.
   Short bracketed expressions under a reduction or scan already run as one
   loop (§8.1).
