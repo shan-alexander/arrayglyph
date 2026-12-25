@@ -309,8 +309,10 @@ macro_rules! __ag {
     // short brackets are tried: at most 16 tokens at the top, and 12
     // operands, brackets and minus signs in all.
     //
-    //   @fz   [budget pfx group after] [stack] [written] [has-operator] tokens
+    //   @fz   [budget pfx group after] [stack] [written] [marks] tokens
     //   @fzop the same, with the operand just read, which may still grow
+    //
+    // The marks are one `op` per operator, then each operand again in `( )`.
     (@fzlen $c:tt $t0:tt $t1:tt $t2:tt $t3:tt $t4:tt $t5:tt $t6:tt $t7:tt $t8:tt $t9:tt $t10:tt $t11:tt $t12:tt $t13:tt $t14:tt $t15:tt $($t:tt)+) => {
         $crate::__ag!(@fzno $c)
     };
@@ -371,16 +373,16 @@ macro_rules! __ag {
     (@fzop $c:tt [[[$($a0:tt)*] [$($t:tt)*]] $($s:tt)*] [$($a:tt)*] $h:tt []) => {
         $crate::__ag!(@fzop $c [$($s)*] [$($a0)* ($($a)*)] $h [] $($t)*)
     };
-    (@fzop $c:tt [[[$($a0:tt)*] [$($t:tt)*]] $($s:tt)*] [$($a:tt)*] $h:tt [$($p:tt)+]) => {
-        $crate::__ag!(@fzop $c [$($s)*] [$($a0)* ($($a)* $crate::__ag!(@lift $($p)+))] $h [] $($t)*)
+    (@fzop $c:tt [[[$($a0:tt)*] [$($t:tt)*]] $($s:tt)*] [$($a:tt)*] [$($h:tt)*] [$($p:tt)+]) => {
+        $crate::__ag!(@fzop $c [$($s)*] [$($a0)* ($($a)* $crate::__ag!(@lift $($p)+))] [$($h)* ($($p)+)] [] $($t)*)
     };
     // The end of a whole `ag!` call. One operator alone is one loop already,
     // and can reuse the storage of an owned left operand.
     (@fzop [$b:tt @all $g:tt []] [] [$($a:tt)*] [op op $($h:tt)*] []) => {
-        $crate::__ag!(@eval $($a)*)
+        $crate::__ag!(@eval [$($h)*] $($a)*)
     };
     (@fzop [$b:tt @all $g:tt []] [] [$($a:tt)*] [op op $($h:tt)*] [$($p:tt)+]) => {
-        $crate::__ag!(@eval $($a)* $crate::__ag!(@lift $($p)+))
+        $crate::__ag!(@eval [$($h)* ($($p)+)] $($a)* $crate::__ag!(@lift $($p)+))
     };
     (@fzop [$b:tt @all $($c:tt)*] [] $a:tt $h:tt $p:tt) => {
         $crate::__ag!(@fzno [$b @all $($c)*])
@@ -400,7 +402,7 @@ macro_rules! __ag {
         $crate::__ag!(@fz $c $s [$($a)* $o] [op $($h)*] $($t)*)
     };
     (@fzput $c:tt $s:tt [$($a:tt)*] [$($h:tt)*] [$($p:tt)+] [$o:tt] $($t:tt)*) => {
-        $crate::__ag!(@fz $c $s [$($a)* $crate::__ag!(@lift $($p)+) $o] [op $($h)*] $($t)*)
+        $crate::__ag!(@fz $c $s [$($a)* $crate::__ag!(@lift $($p)+) $o] [op $($h)* ($($p)+)] $($t)*)
     };
     (@fzno [$b:tt @all [$($g:tt)*] []]) => {
         $crate::__ag!(@pre [@bin [] [] [] []] $($g)*)
@@ -421,14 +423,15 @@ macro_rules! __ag {
         })
     };
 
-    // The result of a fused call: an expression is evaluated, a plain value
-    // is returned as it was.
-    (@eval $($e:tt)+) => {{
+    // The value of a whole call, given its operands `(…)` once more. If one is
+    // an array the value is an expression to evaluate; if not, it is returned
+    // as it was.
+    (@eval [$(op)* $(($($p:tt)+))*] $($e:tt)+) => {{
         #[allow(unused_imports)]
-        use $crate::__fuse::PlainKind as _;
-        let value = $($e)+;
-        let probe = $crate::__fuse::Probe(value);
-        probe.kind().eval(probe.0)
+        use $crate::__fuse::SeenPlain as _;
+        let seen = $crate::__fuse::NoArray;
+        $(let seen = $crate::__fuse::Seen(&$($p)+).or(seen);)*
+        seen.eval($($e)+)
     }};
 
     // ---------- errors ----------

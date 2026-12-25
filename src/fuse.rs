@@ -69,32 +69,6 @@ impl IsPlain {
     pub fn lift<A>(self, a: A) -> A {
         a
     }
-
-    /// Returns the result as it is: it held no arrays to fuse.
-    pub fn eval<A>(self, a: A) -> A {
-        a
-    }
-}
-
-/// The answer for an expression that is still to be evaluated.
-pub struct IsLazy;
-
-impl<N: Node<T>, T, const R: usize, const C: usize> Probe<Lazy<N, T, R, C>> {
-    /// An elementwise expression.
-    pub fn kind(&self) -> IsLazy {
-        IsLazy
-    }
-}
-
-impl IsLazy {
-    /// Computes every element in one loop. The result takes over the storage
-    /// of an owned leftmost operand, or is one new array.
-    pub fn eval<N: Node<T>, T, const R: usize, const C: usize>(
-        self,
-        lazy: Lazy<N, T, R, C>,
-    ) -> Array<T, R, C> {
-        array(lazy.node.into_all().collect())
-    }
 }
 
 impl IsArray {
@@ -115,6 +89,73 @@ impl IsRef {
         a: &Array<T, R, C>,
     ) -> Lazy<Leaf<&Array<T, R, C>, R, C>, T, R, C> {
         Lazy::new(Leaf(a))
+    }
+}
+
+/// A borrow of an operand, to ask whether it is an array before it is used.
+///
+/// A whole `ag!` call is evaluated if any operand is. Its value is not asked,
+/// because Rust may not know that type yet: in `x * x - 1` the elements can
+/// still be of any integer type.
+pub struct Seen<A>(pub A);
+
+impl<T: Clone, const R: usize, const C: usize> Seen<&Array<T, R, C>> {
+    /// An owned array.
+    pub fn or<K>(&self, _: K) -> HasArray {
+        HasArray
+    }
+}
+
+impl<T: Clone, const R: usize, const C: usize> Seen<&&Array<T, R, C>> {
+    /// A borrowed array.
+    pub fn or<K>(&self, _: K) -> HasArray {
+        HasArray
+    }
+}
+
+/// The fallback for operands that are not arrays.
+pub trait SeenPlain {
+    /// The answer of the operands before this one.
+    fn or<K>(&self, before: K) -> K {
+        before
+    }
+}
+
+impl<A> SeenPlain for Seen<A> {}
+
+/// The answer for operands with an array among them.
+pub struct HasArray;
+
+/// The answer for operands without one.
+pub struct NoArray;
+
+impl HasArray {
+    /// Evaluates the expression.
+    pub fn eval<E: Evaluate>(self, e: E) -> E::Value {
+        e.evaluate()
+    }
+}
+
+impl NoArray {
+    /// Returns the value as it is.
+    pub fn eval<A>(self, a: A) -> A {
+        a
+    }
+}
+
+/// An expression that can be evaluated.
+pub trait Evaluate {
+    /// The array it makes.
+    type Value;
+    /// Computes every element in one loop. The result takes over the storage
+    /// of an owned leftmost operand, or is one new array.
+    fn evaluate(self) -> Self::Value;
+}
+
+impl<N: Node<T>, T, const R: usize, const C: usize> Evaluate for Lazy<N, T, R, C> {
+    type Value = Array<T, R, C>;
+    fn evaluate(self) -> Array<T, R, C> {
+        array(self.node.into_all().collect())
     }
 }
 

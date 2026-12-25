@@ -412,3 +412,17 @@ fn whole_expressions_infer_shapes_and_literals() {
     let literals = Array::from_rows([[1.0, 2.0]]);
     assert_eq!(ag!(&literals * 2.0_f32 + 1.0).as_slice(), &[3.0, 5.0]);
 }
+
+/// The elements of an array of bare literals have no type yet when the macro
+/// is read. Such code compiles with the operators, so it must with `ag!`.
+#[test]
+fn whole_expressions_of_untyped_literals() {
+    let x = Array::from_rows([[1, 2], [3, 4]]);
+    let less = Array::from_rows([[0, 3], [8, 15]]);
+    assert_eq!(ag!(&x * &x - 1), less);
+    assert_eq!(ag!(&x - -1), Array::from_rows([[2, 3], [4, 5]]));
+    let y = Array::from_rows([[1.0, 2.0], [3.0, 4.0]]);
+    assert_eq!(ag!((&y - &y) * 2.0), Array::splat(0.0));
+    let k = 2;
+    assert_eq!(ag!(-k * 3 - -1), -5);
+}
