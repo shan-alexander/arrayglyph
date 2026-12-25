@@ -11,11 +11,7 @@ pub(super) fn print(e: &Expr, style: Style) -> String {
         ExprKind::Iota(n) => format!("iota::<{n}>()"),
         ExprKind::Shape(x) => format!("{}.shape()", p(x)),
         ExprKind::Transpose(x) => format!("{}.transpose()", p(x)),
-        ExprKind::Reshape(dims, x) => match dims.as_slice() {
-            [n] => format!("{}.reshape::<1, {n}>()", p(x)),
-            [r, c] => format!("{}.reshape::<{r}, {c}>()", p(x)),
-            _ => unreachable!("parser guarantees rank 1 or 2"),
-        },
+        ExprKind::Reshape(d, x) => format!("{}.reshape::<{}>()", p(x), dims(d)),
         ExprKind::Dyadic(f, a, b) => {
             format!("{}.zip_with(&{}, {})", p(a), p(b), f.rust_name())
         }
@@ -34,8 +30,17 @@ pub(super) fn print(e: &Expr, style: Style) -> String {
     }
 }
 
+/// The two dimensions of a reshape: `r, c`, with `1` for a missing row count.
+pub(super) fn dims(dims: &[usize]) -> String {
+    match dims {
+        [n] => format!("1, {n}"),
+        [r, c] => format!("{r}, {c}"),
+        _ => unreachable!("parser guarantees rank 1 or 2"),
+    }
+}
+
 /// A train as a flat `train![…]` list, in glyph (`∘`) order.
-fn print_train(t: &Train) -> String {
+pub(super) fn print_train(t: &Train) -> String {
     let items: Vec<String> = t.parts().into_iter().map(train_item).collect();
     format!("train![{}]", items.join(", "))
 }
@@ -46,11 +51,7 @@ fn train_item(t: &Train) -> String {
         TrainKind::Scan(f, k) => format!("scan({}[{k}])", f.macro_token()),
         TrainKind::Shape => "shape".to_string(),
         TrainKind::Transpose => "transpose".to_string(),
-        TrainKind::Reshape(dims) => match dims.as_slice() {
-            [n] => format!("reshape(1, {n})"),
-            [r, c] => format!("reshape({r}, {c})"),
-            _ => unreachable!("parser guarantees rank 1 or 2"),
-        },
+        TrainKind::Reshape(d) => format!("reshape({})", dims(d)),
         TrainKind::Compose(..) => unreachable!("parts() flattens compositions"),
     }
 }
@@ -59,13 +60,19 @@ fn train_item(t: &Train) -> String {
 const FN_VALUES: [&str; 6] = ["compose", "Reduce", "Scan", "Transpose", "Shape", "Reshape"];
 
 #[derive(Debug, Clone, PartialEq)]
-enum Tok {
+pub(super) enum Tok {
     Ident(String),
     Num(String),
     Punct(&'static str),
 }
 
-fn lex(src: &str, idx: &LineIndex<'_>) -> Result<Vec<(Span, Tok)>, ParseError> {
+/// Lexes `src`. `extra` lists punctuation accepted besides the canonical
+/// forms' own.
+pub(super) fn lex(
+    src: &str,
+    idx: &LineIndex<'_>,
+    extra: &[&'static str],
+) -> Result<Vec<(Span, Tok)>, ParseError> {
     const PUNCT: [&str; 16] = [
         "::", ".", "(", ")", ",", "&", "<", ">", "[", "]", "-", "!", "+", "*", "/", "=",
     ];
@@ -100,7 +107,11 @@ fn lex(src: &str, idx: &LineIndex<'_>) -> Result<Vec<(Span, Tok)>, ParseError> {
                 ));
             }
             Tok::Num(src[start..i].to_string())
-        } else if let Some(p) = PUNCT.iter().find(|p| src[i..].starts_with(**p)) {
+        } else if let Some(p) = PUNCT
+            .iter()
+            .chain(extra)
+            .find(|p| src[i..].starts_with(**p))
+        {
             i += p.len();
             Tok::Punct(p)
         } else {
@@ -115,14 +126,16 @@ fn lex(src: &str, idx: &LineIndex<'_>) -> Result<Vec<(Span, Tok)>, ParseError> {
     Ok(out)
 }
 
-struct Parser {
-    toks: Vec<(Span, Tok)>,
-    pos: usize,
-    eof: Span,
+pub(super) struct Parser {
+    pub(super) toks: Vec<(Span, Tok)>,
+    pub(super) pos: usize,
+    pub(super) eof: Span,
+    /// Read `ag!` symbols inside parentheses and call arguments.
+    pub(super) symbols: bool,
 }
 
 impl Parser {
-    fn cur(&self) -> Span {
+    pub(super) fn cur(&self) -> Span {
         self.toks.get(self.pos).map_or(self.eof, |&(s, _)| s)
     }
     /// Span of the most recently consumed token.
@@ -132,10 +145,10 @@ impl Parser {
             .and_then(|p| self.toks.get(p))
             .map_or(self.eof, |&(s, _)| s)
     }
-    fn peek(&self) -> Option<&Tok> {
+    pub(super) fn peek(&self) -> Option<&Tok> {
         self.peek_at(0)
     }
-    fn peek_at(&self, k: usize) -> Option<&Tok> {
+    pub(super) fn peek_at(&self, k: usize) -> Option<&Tok> {
         self.toks.get(self.pos + k).map(|(_, t)| t)
     }
     /// The last segment of the `a::b::c` path at the cursor, without
@@ -335,10 +348,10 @@ impl Parser {
         Ok(Some(k))
     }
 
-    fn err<T>(&self, msg: impl Into<String>) -> Result<T, ParseError> {
+    pub(super) fn err<T>(&self, msg: impl Into<String>) -> Result<T, ParseError> {
         Err(ParseError::new(self.cur(), msg))
     }
-    fn is_punct(&self, p: &str) -> bool {
+    pub(super) fn is_punct(&self, p: &str) -> bool {
         matches!(self.peek(), Some(Tok::Punct(q)) if *q == p)
     }
     fn eat(&mut self, p: &str) -> Result<(), ParseError> {
@@ -360,7 +373,7 @@ impl Parser {
         }
     }
     /// A possibly negative number literal.
-    fn number(&mut self) -> Result<String, ParseError> {
+    pub(super) fn number(&mut self) -> Result<String, ParseError> {
         let neg = self.is_punct("-");
         if neg {
             self.pos += 1;
@@ -433,12 +446,21 @@ impl Parser {
     }
 
     /// Finishes a node that started at `start` and ends at the last token.
-    fn node(&self, kind: ExprKind, start: Span) -> Expr {
+    pub(super) fn node(&self, kind: ExprKind, start: Span) -> Expr {
         Expr::new(kind, Span::new(start.start, self.prev().end))
     }
 
+    /// The expression after a `&` in a call.
+    fn borrowed(&mut self) -> Result<Expr, ParseError> {
+        if self.symbols {
+            self.prefix()
+        } else {
+            self.postfix()
+        }
+    }
+
     /// postfix := primary ( '.' method )*
-    fn postfix(&mut self) -> Result<Expr, ParseError> {
+    pub(super) fn postfix(&mut self) -> Result<Expr, ParseError> {
         let start = self.cur();
         let mut e = self.primary()?;
         while self.is_punct(".") {
@@ -449,7 +471,7 @@ impl Parser {
                 "zip_with" => {
                     self.eat("(")?;
                     self.eat("&")?;
-                    let rhs = self.postfix()?;
+                    let rhs = self.borrowed()?;
                     self.eat(",")?;
                     let f = self.op_path()?;
                     self.eat(")")?;
@@ -458,7 +480,7 @@ impl Parser {
                 "matmul" => {
                     self.eat("(")?;
                     self.eat("&")?;
-                    let rhs = self.postfix()?;
+                    let rhs = self.borrowed()?;
                     self.eat(")")?;
                     ExprKind::MatMul(Box::new(e), Box::new(rhs))
                 }
@@ -531,7 +553,11 @@ impl Parser {
         let at = self.cur();
         if self.is_punct("(") {
             self.pos += 1;
-            let mut e = self.postfix()?;
+            let mut e = if self.symbols {
+                self.sum()?
+            } else {
+                self.postfix()?
+            };
             self.eat(")")?;
             e.span = Span::new(at.start, self.prev().end);
             return Ok(e);
@@ -555,7 +581,7 @@ impl Parser {
             if self.is_punct("&") {
                 self.pos += 1;
             }
-            let x = Box::new(self.postfix()?);
+            let x = Box::new(self.borrowed()?);
             self.eat(")")?;
             let kind = match t.kind {
                 TrainKind::Reduce(f, k) => ExprKind::Reduce(f, k, x),
@@ -566,6 +592,10 @@ impl Parser {
                 TrainKind::Compose(..) => ExprKind::Apply(t, x),
             };
             return Ok(self.node(kind, at));
+        }
+        if self.symbols && matches!(self.peek(), Some(Tok::Num(_))) {
+            let n = self.number()?;
+            return Ok(self.node(ExprKind::Scalar(n), at));
         }
         let name = self.ident()?;
         let kind = match name.as_str() {
@@ -623,7 +653,10 @@ impl Parser {
                 let f = self.macro_op()?;
                 let bracket = self.bracket_axis()?;
                 self.eat(",")?;
+                // `ag!` passes a macro call through, so its argument is Rust.
+                let symbols = std::mem::replace(&mut self.symbols, false);
                 let x = self.postfix()?;
+                self.symbols = symbols;
                 let mut axis = bracket.unwrap_or(0);
                 if bracket.is_some() {
                     if self.is_punct(",") {
@@ -661,11 +694,12 @@ impl Parser {
 
 pub(super) fn parse(src: &str) -> Result<Expr, ParseError> {
     let idx = LineIndex::new(src);
-    let toks = lex(src, &idx)?;
+    let toks = lex(src, &idx, &[])?;
     let mut p = Parser {
         toks,
         pos: 0,
         eof: idx.span(src.len(), src.len()),
+        symbols: false,
     };
     let e = p.postfix()?;
     if p.pos < p.toks.len() {

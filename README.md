@@ -114,16 +114,16 @@ bare notation suggests: 34 against 39 here. NumPy written positionally
 (`x.sum(0)`) would be shorter than the column shown.
 
 For a reviewer, the symbols are read with the table above. The glyph view
-and the verbose Rust are two further spellings that the pretty-printer
-converts between:
+and the verbose Rust are two further spellings, and the pretty-printer
+converts between all three:
 
 * `arrayglyph-fmt --to-rust` — or `glyph_to_rust` in library form — expands
   `+⌿x ÷ 14.0` to `x.sum::<0>().zip_with(&Array::splat(14.0), Div)`.
 * `--style macro` gives `reduce!(+[0], x).zip_with(&Array::splat(14.0), Div)`.
 * `--style both` prints the glyph and both Rust spellings side by side.
 * `--to-glyph` compresses canonical Rust back to glyphs.
-
-The printer does not yet read or write the `ag!` symbols.
+* `--to-symbols` writes the `ag!` symbols, and `--from symbols` reads them:
+  `+⌿x ÷ 14.0` is `+#x / 14.0`.
 
 What compiles is always ordinary Rust, with const-generic axes and trait
 bounds; the type checker keeps the dense form honest.
@@ -722,17 +722,25 @@ cargo run --bin arrayglyph-fmt -- -- '-⌿m'
 
 cargo run --bin arrayglyph-fmt -- --to-glyph 'm.max::<0>()'
 # ⌈⌿m
+
+cargo run --bin arrayglyph-fmt -- --to-symbols '+⌿((a - b) × a)'
+# +#((&a - b) * &a)
+
+cargo run --bin arrayglyph-fmt -- --from symbols --to-glyph '>#.m - <#.m'
+# ⌈/m - ⌊/m
 ```
 
-`--to-rust` (default) and `--to-glyph` pick the direction and cannot be
-combined. `--to-glyph` accepts either style and the older spellings
-(`reduce!(+, x, axis = 1)`, `compose(…)`). Put `--` before an expression
+`--to-rust` (default), `--to-glyph` and `--to-symbols` pick the output and
+cannot be combined. `--from` names the input when it isn't the usual one.
+Symbols are written without the `ag!( )`, and a variable that an operator
+would move and that is used again gets its `&`. `--to-glyph` accepts either
+style and the older spellings (`reduce!(+, x, axis = 1)`, `compose(…)`). Put `--` before an expression
 that starts with `-`, as with any clap CLI. With no expressions, the tool
 reads one per line from stdin.
 
 From Rust, use `arrayglyph::printer::{glyph_to_rust, glyph_to_rust_with,
-rust_to_glyph, Style}`. A side-by-side of the two styles, with every
-snippet taken from the printer, is
+rust_to_glyph, glyph_to_symbols, symbols_to_glyph, Style}`. A side-by-side
+of the two styles, with every snippet taken from the printer, is
 [`examples/printer_styles.md`](examples/printer_styles.md).
 
 ## `train!` and `prof!`
@@ -824,9 +832,8 @@ bidirectional printer with method and macro styles, and the
 precision-aware `Display`, and `table::Table`, a small labelled-CSV
 loader that checks the data’s shape once at load time.
 
-**Phase 2** is planned to add the `ag!` symbols to the printer, more one-loop
-evaluation in `ag!` (short brackets under a reduction or scan have it
-today), a general inner product and outer product
+**Phase 2** is planned to add more one-loop evaluation in `ag!` (short
+brackets under a reduction or scan have it today), a general inner product and outer product
 (`a ∘.× b`), forks and atops such as `(+/ ÷ ≢)`, optional Rayon
 parallel variants for associative reductions, richer span rendering in
 the printer, and property tests against a loop-level reference.
