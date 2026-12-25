@@ -309,16 +309,18 @@ macro_rules! __ag {
     // short brackets are tried: at most 16 tokens at the top, and 12
     // operands, brackets and minus signs in all.
     //
-    //   @fz   [budget pfx group after] [stack] [written] [has-operator] tokens
+    //   @fz   [budget pfx group after] [stack] [written] [marks] tokens
     //   @fzop the same, with the operand just read, which may still grow
+    //
+    // The marks are one `op` per operator, then each operand again in `( )`.
     (@fzlen $c:tt $t0:tt $t1:tt $t2:tt $t3:tt $t4:tt $t5:tt $t6:tt $t7:tt $t8:tt $t9:tt $t10:tt $t11:tt $t12:tt $t13:tt $t14:tt $t15:tt $($t:tt)+) => {
         $crate::__ag!(@fzno $c)
     };
     (@fzlen $c:tt $($g:tt)*) => {
         $crate::__ag!(@fz $c [] [] [] $($g)*)
     };
-    (@fz [[x $($b:tt)*] $($c:tt)*] $s:tt [$($a:tt)*] $h:tt - $($t:tt)*) => {
-        $crate::__ag!(@fz [[$($b)*] $($c)*] $s [$($a)* -] [op] $($t)*)
+    (@fz [[x $($b:tt)*] $($c:tt)*] $s:tt [$($a:tt)*] [$($h:tt)*] - $($t:tt)*) => {
+        $crate::__ag!(@fz [[$($b)*] $($c)*] $s [$($a)* -] [op $($h)*] $($t)*)
     };
     (@fz [[x $($b:tt)*] $($c:tt)*] [$($s:tt)*] $a:tt $h:tt ( $($g:tt)* ) $($t:tt)*) => {
         $crate::__ag!(@fz [[$($b)*] $($c)*] [[$a [$($t)*]] $($s)*] [] $h $($g)*)
@@ -353,54 +355,83 @@ macro_rules! __ag {
         $crate::__ag!(@fzop $c $s $a $h [$($p)+ :: $i] $($t)*)
     };
     (@fzop $c:tt $s:tt [$($a:tt)*] $h:tt $p:tt + $($t:tt)*) => {
-        $crate::__ag!(@fzput $c $s [$($a)*] $p [+] $($t)*)
+        $crate::__ag!(@fzput $c $s [$($a)*] $h $p [+] $($t)*)
     };
     (@fzop $c:tt $s:tt [$($a:tt)*] $h:tt $p:tt - $($t:tt)*) => {
-        $crate::__ag!(@fzput $c $s [$($a)*] $p [-] $($t)*)
+        $crate::__ag!(@fzput $c $s [$($a)*] $h $p [-] $($t)*)
     };
     (@fzop $c:tt $s:tt [$($a:tt)*] $h:tt $p:tt * $($t:tt)*) => {
-        $crate::__ag!(@fzput $c $s [$($a)*] $p [*] $($t)*)
+        $crate::__ag!(@fzput $c $s [$($a)*] $h $p [*] $($t)*)
     };
     (@fzop $c:tt $s:tt [$($a:tt)*] $h:tt $p:tt / $($t:tt)*) => {
-        $crate::__ag!(@fzput $c $s [$($a)*] $p [/] $($t)*)
+        $crate::__ag!(@fzput $c $s [$($a)*] $h $p [/] $($t)*)
     };
     (@fzop $c:tt $s:tt [$($a:tt)*] $h:tt $p:tt % $($t:tt)*) => {
-        $crate::__ag!(@fzput $c $s [$($a)*] $p [%] $($t)*)
+        $crate::__ag!(@fzput $c $s [$($a)*] $h $p [%] $($t)*)
     };
     // The end of an inner bracket: go back to what was around it.
     (@fzop $c:tt [[[$($a0:tt)*] [$($t:tt)*]] $($s:tt)*] [$($a:tt)*] $h:tt []) => {
         $crate::__ag!(@fzop $c [$($s)*] [$($a0)* ($($a)*)] $h [] $($t)*)
     };
-    (@fzop $c:tt [[[$($a0:tt)*] [$($t:tt)*]] $($s:tt)*] [$($a:tt)*] $h:tt [$($p:tt)+]) => {
-        $crate::__ag!(@fzop $c [$($s)*] [$($a0)* ($($a)* $crate::__ag!(@lift $($p)+))] $h [] $($t)*)
+    (@fzop $c:tt [[[$($a0:tt)*] [$($t:tt)*]] $($s:tt)*] [$($a:tt)*] [$($h:tt)*] [$($p:tt)+]) => {
+        $crate::__ag!(@fzop $c [$($s)*] [$($a0)* ($($a)* $crate::__ag!(@lift $($p)+))] [$($h)* ($($p)+)] [] $($t)*)
+    };
+    // The end of a whole `ag!` call. One operator alone is one loop already,
+    // and can reuse the storage of an owned left operand.
+    (@fzop [$b:tt @all $g:tt []] [] [$($a:tt)*] [op op $($h:tt)*] []) => {
+        $crate::__ag!(@eval [$($h)*] $($a)*)
+    };
+    (@fzop [$b:tt @all $g:tt []] [] [$($a:tt)*] [op op $($h:tt)*] [$($p:tt)+]) => {
+        $crate::__ag!(@eval [$($h)* ($($p)+)] $($a)* $crate::__ag!(@lift $($p)+))
+    };
+    (@fzop [$b:tt @all $($c:tt)*] [] $a:tt $h:tt $p:tt) => {
+        $crate::__ag!(@fzno [$b @all $($c)*])
     };
     // The end of the whole bracket. With no operator there is nothing to
     // fuse, and wrapping a lone array would move what is now only borrowed.
-    (@fzop [$b:tt $k:tt $g:tt [$($t:tt)*]] [] [$($a:tt)*] [op] []) => {
+    (@fzop [$b:tt $k:tt $g:tt [$($t:tt)*]] [] [$($a:tt)*] [op $($h:tt)*] []) => {
         $crate::__ag!(@post $k [($($a)*)] $($t)*)
     };
-    (@fzop [$b:tt $k:tt $g:tt [$($t:tt)*]] [] [$($a:tt)*] [op] [$($p:tt)+]) => {
+    (@fzop [$b:tt $k:tt $g:tt [$($t:tt)*]] [] [$($a:tt)*] [op $($h:tt)*] [$($p:tt)+]) => {
         $crate::__ag!(@post $k [($($a)* $crate::__ag!(@lift $($p)+))] $($t)*)
     };
     (@fzop $c:tt $($rest:tt)*) => {
         $crate::__ag!(@fzno $c)
     };
-    (@fzput $c:tt $s:tt [$($a:tt)*] [] [$o:tt] $($t:tt)*) => {
-        $crate::__ag!(@fz $c $s [$($a)* $o] [op] $($t)*)
+    (@fzput $c:tt $s:tt [$($a:tt)*] [$($h:tt)*] [] [$o:tt] $($t:tt)*) => {
+        $crate::__ag!(@fz $c $s [$($a)* $o] [op $($h)*] $($t)*)
     };
-    (@fzput $c:tt $s:tt [$($a:tt)*] [$($p:tt)+] [$o:tt] $($t:tt)*) => {
-        $crate::__ag!(@fz $c $s [$($a)* $crate::__ag!(@lift $($p)+) $o] [op] $($t)*)
+    (@fzput $c:tt $s:tt [$($a:tt)*] [$($h:tt)*] [$($p:tt)+] [$o:tt] $($t:tt)*) => {
+        $crate::__ag!(@fz $c $s [$($a)* $crate::__ag!(@lift $($p)+) $o] [op $($h)* ($($p)+)] $($t)*)
+    };
+    (@fzno [$b:tt @all [$($g:tt)*] []]) => {
+        $crate::__ag!(@pre [@bin [] [] [] []] $($g)*)
     };
     (@fzno [$b:tt $k:tt [$($g:tt)*] [$($t:tt)*]]) => {
         $crate::__ag!(@open [@g $k [] () [$($t)*]] $($g)*)
     };
     // An array becomes a lazy leaf; anything else is returned as it was.
-    (@lift $($p:tt)+) => {{
+    // The call around the block matters: rustc rejects two unary minuses in a
+    // row in front of a bare block.
+    (@lift $($p:tt)+) => {
+        $crate::__fuse::operand({
+            #[allow(unused_imports)]
+            use $crate::__fuse::PlainKind as _;
+            let value = $($p)+;
+            let probe = $crate::__fuse::Probe(value);
+            probe.kind().lift(probe.0)
+        })
+    };
+
+    // The value of a whole call, given its operands `(…)` once more. If one is
+    // an array the value is an expression to evaluate; if not, it is returned
+    // as it was.
+    (@eval [$(op)* $(($($p:tt)+))*] $($e:tt)+) => {{
         #[allow(unused_imports)]
-        use $crate::__fuse::PlainKind as _;
-        let value = $($p)+;
-        let probe = $crate::__fuse::Probe(value);
-        probe.kind().lift(probe.0)
+        use $crate::__fuse::SeenPlain as _;
+        let seen = $crate::__fuse::NoArray;
+        $(let seen = $crate::__fuse::Seen(&$($p)+).or(seen);)*
+        seen.eval($($e)+)
     }};
 
     // ---------- errors ----------
@@ -519,21 +550,27 @@ macro_rules! __ag {
 /// assert_eq!(one_loop, by_methods);
 /// ```
 ///
+/// A whole `ag!` call that is such an expression is one loop as well, once it
+/// has two operators. `ag!((&x - &y) * &x + &y)` makes one new array. When the
+/// leftmost operand is owned, as in `ag!((x - &y) * 2.0)`, the result is
+/// written over it and no array is made.
+///
 /// The values are the same bit for bit: each element is computed the same
 /// way and folded in the same order. Every operand is evaluated once, left
 /// to right, and is moved or borrowed as written. A scan builds its result
 /// array and nothing else.
 ///
-/// The bracket is fused only when everything in it is a name, a field or
+/// The bracket, or the whole call, is fused only when everything in it is a name, a field or
 /// path (`self.x`, `consts::X`), or a literal, each perhaps with `&`, joined
 /// by `+ - * / %`, unary `-` and more brackets, with at least one of those
 /// operators. It must also be short: at most 16 tokens between the outer
-/// brackets (`&x` is two), and at most 12 operands, inner brackets and
+/// brackets or in the call (`&x` is two), and at most 12 operands, inner brackets and
 /// minus signs in all.
 ///
 /// Everything else runs as separate method calls, one array per step:
 ///
-/// - elementwise expressions that are not under a reduction or scan;
+/// - an elementwise bracket inside a longer expression that is not itself
+///   simple, as in `~(x - y)` or `((x - y) * x) @ z`;
 /// - a bracket holding a call, an index, `@`, `~`, a symbol, `{ }`, `!`,
 ///   `?`, `as`, `&mut`, a dereference, a turbofish, an array literal or a
 ///   path that starts with `::`;
@@ -574,7 +611,8 @@ macro_rules! __ag {
 /// 128 steps by default. In one flat chain such as `a + b + …` that is room
 /// for about 60 plain operands, 30 with a prefix (`&a`, `+#a`), 40 matrices
 /// joined by `@`, 14 written as method calls (`a.sum::<0>()`), or 10
-/// bracketed pairs (`(&a * &b)`). Past that the compiler says "recursion
+/// bracketed pairs (`(&a * &b)`). A single long bracket holds about 40 plain
+/// operands, or 20 with a prefix. Past that the compiler says "recursion
 /// limit reached": split the expression with a `let`, or add
 /// `#![recursion_limit = "256"]` to your crate.
 ///
@@ -659,7 +697,11 @@ macro_rules! __ag {
 /// ```
 #[macro_export]
 macro_rules! ag {
+    // More than 16 tokens: too long to try as one loop.
+    ($t0:tt $t1:tt $t2:tt $t3:tt $t4:tt $t5:tt $t6:tt $t7:tt $t8:tt $t9:tt $t10:tt $t11:tt $t12:tt $t13:tt $t14:tt $t15:tt $($t:tt)+) => {
+        $crate::__ag!(@pre [@bin [] [] [] []] $t0 $t1 $t2 $t3 $t4 $t5 $t6 $t7 $t8 $t9 $t10 $t11 $t12 $t13 $t14 $t15 $($t)+)
+    };
     ($($t:tt)*) => {
-        $crate::__ag!(@pre [@bin [] [] [] []] $($t)*)
+        $crate::__ag!(@fz [[x x x x x x x x x x x x] @all [$($t)*] []] [] [] [] $($t)*)
     };
 }

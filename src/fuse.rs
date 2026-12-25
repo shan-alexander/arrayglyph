@@ -8,7 +8,8 @@
 //! unchanged and behaves as it always did. Rust's own operators then build a
 //! small expression tree out of the leaves, in Rust's order of precedence,
 //! and the reduction walks it row by row without building the `R × C`
-//! arrays in between.
+//! arrays in between. When the whole `ag!` call is such an expression, its
+//! result is filled by one loop in the same way.
 
 use core::borrow::Borrow;
 use core::marker::PhantomData;
@@ -16,28 +17,40 @@ use core::marker::PhantomData;
 use crate::op::{Add, Div, Dyadic, Max, Min, Mul, Sub};
 use crate::{Array, Axis};
 
+/// Returns `a`. It gives an operand's block the form of a call.
+#[inline(always)]
+pub fn operand<A>(a: A) -> A {
+    a
+}
+
 /// An operand whose kind is still to be found.
 pub struct Probe<A>(pub A);
 
-/// The answer for an array: wrap it.
+/// The answer for an owned array: move it into a leaf.
 pub struct IsArray;
+
+/// The answer for a borrowed array: wrap the borrow.
+pub struct IsRef;
 
 /// The answer for everything else: leave it alone.
 pub struct IsPlain;
 
-// Inherent methods win over trait methods, so an array finds `IsArray` and
-// every other type falls through to `PlainKind`.
-impl<T, const R: usize, const C: usize> Probe<Array<T, R, C>> {
+// Inherent methods win over trait methods, so an array finds its own answer
+// and every other type falls through to `PlainKind`.
+//
+// `T: Clone` is part of the question: owned arrays of a type that cannot be
+// cloned still have operators, and keep them.
+impl<T: Clone, const R: usize, const C: usize> Probe<Array<T, R, C>> {
     /// An owned array.
     pub fn kind(&self) -> IsArray {
         IsArray
     }
 }
 
-impl<T, const R: usize, const C: usize> Probe<&Array<T, R, C>> {
+impl<T: Clone, const R: usize, const C: usize> Probe<&Array<T, R, C>> {
     /// A borrowed array.
-    pub fn kind(&self) -> IsArray {
-        IsArray
+    pub fn kind(&self) -> IsRef {
+        IsRef
     }
 }
 
@@ -59,41 +72,106 @@ impl IsPlain {
 }
 
 impl IsArray {
-    /// Turns an array, owned or borrowed, into a leaf. An owned array is
-    /// moved here, as the operator it stands beside would have moved it.
-    pub fn lift<A: IntoLeaf>(self, a: A) -> A::Lazy {
-        a.into_leaf()
+    /// Turns an owned array into a leaf. It is moved here, as the operator it
+    /// stands beside would have moved it.
+    pub fn lift<T, const R: usize, const C: usize>(
+        self,
+        a: Array<T, R, C>,
+    ) -> Lazy<Leaf<Array<T, R, C>, R, C>, T, R, C> {
+        Lazy::new(Leaf(a))
     }
 }
 
-/// An array that can be a leaf.
-pub trait IntoLeaf {
-    /// The leaf type.
-    type Lazy;
-    /// Wraps the array.
-    fn into_leaf(self) -> Self::Lazy;
-}
-
-impl<T: Clone, const R: usize, const C: usize> IntoLeaf for Array<T, R, C> {
-    type Lazy = Lazy<Leaf<Self, R, C>, T, R, C>;
-    fn into_leaf(self) -> Self::Lazy {
-        Lazy::new(Leaf(self))
+impl IsRef {
+    /// Turns a borrowed array into a leaf.
+    pub fn lift<T, const R: usize, const C: usize>(
+        self,
+        a: &Array<T, R, C>,
+    ) -> Lazy<Leaf<&Array<T, R, C>, R, C>, T, R, C> {
+        Lazy::new(Leaf(a))
     }
 }
 
-impl<T: Clone, const R: usize, const C: usize> IntoLeaf for &Array<T, R, C> {
-    type Lazy = Lazy<Leaf<Self, R, C>, T, R, C>;
-    fn into_leaf(self) -> Self::Lazy {
-        Lazy::new(Leaf(self))
+/// A borrow of an operand, to ask whether it is an array before it is used.
+///
+/// A whole `ag!` call is evaluated if any operand is. Its value is not asked,
+/// because Rust may not know that type yet: in `x * x - 1` the elements can
+/// still be of any integer type.
+pub struct Seen<A>(pub A);
+
+impl<T: Clone, const R: usize, const C: usize> Seen<&Array<T, R, C>> {
+    /// An owned array.
+    pub fn or<K>(&self, _: K) -> HasArray {
+        HasArray
     }
 }
 
-/// A node of an expression: it can produce any one row of its value.
+impl<T: Clone, const R: usize, const C: usize> Seen<&&Array<T, R, C>> {
+    /// A borrowed array.
+    pub fn or<K>(&self, _: K) -> HasArray {
+        HasArray
+    }
+}
+
+/// The fallback for operands that are not arrays.
+pub trait SeenPlain {
+    /// The answer of the operands before this one.
+    fn or<K>(&self, before: K) -> K {
+        before
+    }
+}
+
+impl<A> SeenPlain for Seen<A> {}
+
+/// The answer for operands with an array among them.
+pub struct HasArray;
+
+/// The answer for operands without one.
+pub struct NoArray;
+
+impl HasArray {
+    /// Evaluates the expression.
+    pub fn eval<E: Evaluate>(self, e: E) -> E::Value {
+        e.evaluate()
+    }
+}
+
+impl NoArray {
+    /// Returns the value as it is.
+    pub fn eval<A>(self, a: A) -> A {
+        a
+    }
+}
+
+/// An expression that can be evaluated.
+pub trait Evaluate {
+    /// The array it makes.
+    type Value;
+    /// Computes every element in one loop. The result takes over the storage
+    /// of an owned leftmost operand, or is one new array.
+    fn evaluate(self) -> Self::Value;
+}
+
+impl<N: Node<T>, T, const R: usize, const C: usize> Evaluate for Lazy<N, T, R, C> {
+    type Value = Array<T, R, C>;
+    fn evaluate(self) -> Array<T, R, C> {
+        array(self.node.into_all().collect())
+    }
+}
+
+/// A node of an expression: it can produce any one row of its value, or all
+/// of it.
 pub trait Node<T> {
     /// The elements of row `r`, left to right.
     fn row<'a>(&'a self, r: usize) -> impl Iterator<Item = T>
     where
         T: 'a;
+
+    /// Every element, row by row. One run over the whole storage is a longer
+    /// loop than a run per row, which counts when the rows are short. It takes
+    /// the node so that `collect` can write over the storage of an owned
+    /// leftmost leaf, as the operators do.
+    fn into_all(self) -> impl Iterator<Item = T>;
 }
 
 /// An array, owned (`A = Array`) or borrowed (`A = &Array`).
@@ -101,7 +179,7 @@ pub struct Leaf<A, const R: usize, const C: usize>(A);
 
 impl<A, T: Clone, const R: usize, const C: usize> Node<T> for Leaf<A, R, C>
 where
-    A: Borrow<Array<T, R, C>>,
+    A: Borrow<Array<T, R, C>> + IntoElements<T>,
 {
     #[inline]
     fn row<'a>(&'a self, r: usize) -> impl Iterator<Item = T>
@@ -109,6 +187,31 @@ where
         T: 'a,
     {
         self.0.borrow().as_slice()[r * C..][..C].iter().cloned()
+    }
+
+    #[inline]
+    fn into_all(self) -> impl Iterator<Item = T> {
+        self.0.into_elements()
+    }
+}
+
+/// What a leaf holds: an array or a borrow of one.
+pub trait IntoElements<T> {
+    /// The elements, moved out of an owned array and cloned from a borrowed one.
+    fn into_elements(self) -> impl Iterator<Item = T>;
+}
+
+impl<T, const R: usize, const C: usize> IntoElements<T> for Array<T, R, C> {
+    #[inline]
+    fn into_elements(self) -> impl Iterator<Item = T> {
+        self.into_iter()
+    }
+}
+
+impl<T: Clone, const R: usize, const C: usize> IntoElements<T> for &Array<T, R, C> {
+    #[inline]
+    fn into_elements(self) -> impl Iterator<Item = T> {
+        self.iter().cloned()
     }
 }
 
@@ -126,6 +229,14 @@ impl<T, L: Node<T>, Rhs: Node<T>, O: Apply<T>> Node<T> for Zip<L, Rhs, O> {
             .zip(self.1.row(r))
             .map(|(a, b)| O::apply(a, b))
     }
+
+    #[inline]
+    fn into_all(self) -> impl Iterator<Item = T> {
+        self.0
+            .into_all()
+            .zip(self.1.into_all())
+            .map(|(a, b)| O::apply(a, b))
+    }
 }
 
 /// `left op scalar`.
@@ -139,6 +250,11 @@ impl<T: Clone, L: Node<T>, O: Apply<T>> Node<T> for WithScalar<L, T, O> {
     {
         self.0.row(r).map(|a| O::apply(a, self.1.clone()))
     }
+
+    #[inline]
+    fn into_all(self) -> impl Iterator<Item = T> {
+        self.0.into_all().map(move |a| O::apply(a, self.1.clone()))
+    }
 }
 
 /// Unary minus.
@@ -151,6 +267,11 @@ impl<T: core::ops::Neg<Output = T>, N: Node<T>> Node<T> for Negate<N> {
         T: 'a,
     {
         self.0.row(r).map(|a| -a)
+    }
+
+    #[inline]
+    fn into_all(self) -> impl Iterator<Item = T> {
+        self.0.into_all().map(|a| -a)
     }
 }
 
@@ -275,16 +396,7 @@ pub trait LazyAxis<const R: usize, const C: usize> {
     /// A left fold along this axis.
     fn reduce<T: Clone, O: Dyadic<T>>(node: &impl Node<T>) -> Self::Reduced<T>;
     /// Every step of that fold.
-    fn scan<T: Clone, O: Dyadic<T>>(node: &impl Node<T>) -> Array<T, R, C>;
-}
-
-/// Evaluates every element, row by row.
-fn collect<T, const R: usize, const C: usize>(node: &impl Node<T>) -> Vec<T> {
-    let mut data = Vec::with_capacity(R * C);
-    for r in 0..R {
-        data.extend(node.row(r));
-    }
-    data
+    fn scan<T: Clone, O: Dyadic<T>>(node: impl Node<T>) -> Array<T, R, C>;
 }
 
 fn array<T, const R: usize, const C: usize>(data: Vec<T>) -> Array<T, R, C> {
@@ -316,7 +428,7 @@ impl<const R: usize, const C: usize> LazyAxis<R, C> for Axis<0> {
         array(acc)
     }
 
-    fn scan<T: Clone, O: Dyadic<T>>(node: &impl Node<T>) -> Array<T, R, C> {
+    fn scan<T: Clone, O: Dyadic<T>>(node: impl Node<T>) -> Array<T, R, C> {
         const {
             assert!(
                 R >= 2,
@@ -325,7 +437,7 @@ impl<const R: usize, const C: usize> LazyAxis<R, C> for Axis<0> {
             )
         };
         // The result is filled with the elements and then folded in place.
-        let mut data = collect::<T, R, C>(node);
+        let mut data = node.into_all().collect::<Vec<T>>();
         for r in 1..R {
             let (above, below) = data.split_at_mut(r * C);
             for (x, prev) in below.iter_mut().zip(&above[(r - 1) * C..]) {
@@ -353,7 +465,7 @@ impl<const R: usize, const C: usize> LazyAxis<R, C> for Axis<1> {
         array(data)
     }
 
-    fn scan<T: Clone, O: Dyadic<T>>(node: &impl Node<T>) -> Array<T, R, C> {
+    fn scan<T: Clone, O: Dyadic<T>>(node: impl Node<T>) -> Array<T, R, C> {
         const {
             assert!(
                 C >= 2,
@@ -361,7 +473,7 @@ impl<const R: usize, const C: usize> LazyAxis<R, C> for Axis<1> {
                  unchanged by it; use axis 0, e.g. `reduce!(+[0], m)` or `m.sum::<0>()`"
             )
         };
-        let mut data = collect::<T, R, C>(node);
+        let mut data = node.into_all().collect::<Vec<T>>();
         for row in data.chunks_exact_mut(C) {
             for i in 1..C {
                 row[i] = O::apply(row[i - 1].clone(), row[i].clone());
@@ -383,11 +495,11 @@ macro_rules! named {
             }
 
             /// The scan of the same name on [`Array`].
-            pub fn $scan<const AXIS: usize>(&self) -> Array<T, R, C>
+            pub fn $scan<const AXIS: usize>(self) -> Array<T, R, C>
             where
                 Axis<AXIS>: LazyAxis<R, C>,
             {
-                <Axis<AXIS> as LazyAxis<R, C>>::scan::<T, $op>(&self.node)
+                <Axis<AXIS> as LazyAxis<R, C>>::scan::<T, $op>(self.node)
             }
         }
     )*};
@@ -413,7 +525,7 @@ impl<N: Node<T>, T: Clone, const R: usize, const C: usize> Lazy<N, T, R, C> {
     }
 
     /// [`Array::scan_axis`].
-    pub fn scan_axis<const AXIS: usize>(&self, _op: impl Dyadic<T>) -> Array<T, R, C>
+    pub fn scan_axis<const AXIS: usize>(self, _op: impl Dyadic<T>) -> Array<T, R, C>
     where
         Axis<AXIS>: LazyAxis<R, C>,
     {
@@ -430,10 +542,10 @@ impl<N: Node<T>, T: Clone, const R: usize, const C: usize> Lazy<N, T, R, C> {
         <Axis<AXIS> as LazyAxis<R, C>>::reduce::<T, O>(&self.node)
     }
 
-    fn scan_with<const AXIS: usize, O: Dyadic<T>>(&self, _op: O) -> Array<T, R, C>
+    fn scan_with<const AXIS: usize, O: Dyadic<T>>(self, _op: O) -> Array<T, R, C>
     where
         Axis<AXIS>: LazyAxis<R, C>,
     {
-        <Axis<AXIS> as LazyAxis<R, C>>::scan::<T, O>(&self.node)
+        <Axis<AXIS> as LazyAxis<R, C>>::scan::<T, O>(self.node)
     }
 }
