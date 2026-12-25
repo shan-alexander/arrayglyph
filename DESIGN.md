@@ -188,7 +188,7 @@ Operators and other functions:
 
 ### 7.1 Evaluation order: left to right, Rust-style precedence
 
-**Decision (S, 2026-11-25; see `research/syn-notes.md`, "Design decisions").**
+**Decision (S, 2026-11-25; see [`research/syn-notes.md`](https://github.com/shan-alexander/arrayglyph/blob/main/research/syn-notes.md), "Design decisions").**
 Glyph expressions evaluate **left to right, matching Rust convention**. APL's
 right-to-left rule is not used. Of the two left-to-right options, strict
 left-to-right with no precedence (Nial-style, `2 × 3 + 4` = 20) or

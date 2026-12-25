@@ -69,6 +69,7 @@ the reference).
 "Before" is the kernel of 27fdea6, kept in `benches/matmul.rs`; "after" is
 `Array::matmul`.
 
+| shape | sizes | type | before | after | before ÷ after |
 |---|---|---|---|---|---|
 | tiny | 1×1 · 1×1 | f64 | 8.8 ns | 9.7 ns | 0.90× |
 | tiny | 1×1 · 1×1 | i64 | 9.4 ns | 9.3 ns | 1.01× |
