@@ -33,6 +33,9 @@ use arrayglyph::{ag, Array};     // x: Array<f64, R, C>
 * A call binds before a prefix: `+#x.f()` is the sum of `x.f()`. Write
   `(+#.v).item()` to get a scalar out.
 * Every reduction folds left: `-#.` of `a b c` is `(a - b) - c`.
+* A short bracket of names and `+ - * / %` under a `#` symbol runs as one
+  loop, with the same result: `+#((x - y) * x + y)`. Nothing to write
+  differently.
 * A vector is `1×N`: use `+#.v`, not `+#v` (a compile error).
 * `+ - * /` take their array operands, as in any Rust. Write `&x - &y` to
   keep them. Reductions, `~` and `@` only borrow.

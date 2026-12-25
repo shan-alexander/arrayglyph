@@ -124,6 +124,27 @@ macro_rules! __ag {
     };
 
     // ---------- operands ----------
+    // A reduction or scan of a bracketed expression may run as one loop. A
+    // call or index after the bracket binds first, so those take the
+    // ordinary path, as does `~`.
+    (@pre [@pfx $k:tt [] [.transpose()]] ( $($g:tt)* ) $($t:tt)*) => {
+        $crate::__ag!(@open [@g [@pfx $k [] [.transpose()]] [] () [$($t)*]] $($g)*)
+    };
+    (@pre [@pfx $k:tt [] [$($s:tt)+]] ( $($g:tt)* ) . $($t:tt)*) => {
+        $crate::__ag!(@open [@g [@pfx $k [] [$($s)+]] [] () [. $($t)*]] $($g)*)
+    };
+    (@pre [@pfx $k:tt [] [$($s:tt)+]] ( $($g:tt)* ) ? $($t:tt)*) => {
+        $crate::__ag!(@open [@g [@pfx $k [] [$($s)+]] [] () [? $($t)*]] $($g)*)
+    };
+    (@pre [@pfx $k:tt [] [$($s:tt)+]] ( $($g:tt)* ) ( $($a:tt)* ) $($t:tt)*) => {
+        $crate::__ag!(@open [@g [@pfx $k [] [$($s)+]] [] () [($($a)*) $($t)*]] $($g)*)
+    };
+    (@pre [@pfx $k:tt [] [$($s:tt)+]] ( $($g:tt)* ) [ $($a:tt)* ] $($t:tt)*) => {
+        $crate::__ag!(@open [@g [@pfx $k [] [$($s)+]] [] () [[$($a)*] $($t)*]] $($g)*)
+    };
+    (@pre [@pfx $k:tt [] [$($s:tt)+]] ( $($g:tt)* ) $($t:tt)*) => {
+        $crate::__ag!(@fzlen [[x x x x x x x x x x x x] [@pfx $k [] [$($s)+]] [$($g)*] [$($t)*]] $($g)*)
+    };
     (@pre $k:tt ( $($g:tt)* ) $($t:tt)*) => {
         $crate::__ag!(@open [@g $k [] () [$($t)*]] $($g)*)
     };
@@ -278,6 +299,110 @@ macro_rules! __ag {
         $crate::__ag!(@post $k [$($v)* [$($in)*]] $($t)*)
     };
 
+    // ---------- one loop: is the bracketed expression simple enough? ----
+    // Simple means names, fields, paths and literals, each perhaps with
+    // `&`, joined by `+ - * / %`, unary minus and brackets. None of these
+    // has a side effect, so wrapping them cannot reorder anything. At the
+    // first other token the whole bracket is read the ordinary way.
+    //
+    // A bracket that is not fused costs the parser extra recursion, so only
+    // short brackets are tried: at most 16 tokens at the top, and 12
+    // operands, brackets and minus signs in all.
+    //
+    //   @fz   [budget pfx group after] [stack] [written] [has-operator] tokens
+    //   @fzop the same, with the operand just read, which may still grow
+    (@fzlen $c:tt $t0:tt $t1:tt $t2:tt $t3:tt $t4:tt $t5:tt $t6:tt $t7:tt $t8:tt $t9:tt $t10:tt $t11:tt $t12:tt $t13:tt $t14:tt $t15:tt $($t:tt)+) => {
+        $crate::__ag!(@fzno $c)
+    };
+    (@fzlen $c:tt $($g:tt)*) => {
+        $crate::__ag!(@fz $c [] [] [] $($g)*)
+    };
+    (@fz [[x $($b:tt)*] $($c:tt)*] $s:tt [$($a:tt)*] $h:tt - $($t:tt)*) => {
+        $crate::__ag!(@fz [[$($b)*] $($c)*] $s [$($a)* -] [op] $($t)*)
+    };
+    (@fz [[x $($b:tt)*] $($c:tt)*] [$($s:tt)*] $a:tt $h:tt ( $($g:tt)* ) $($t:tt)*) => {
+        $crate::__ag!(@fz [[$($b)*] $($c)*] [[$a [$($t)*]] $($s)*] [] $h $($g)*)
+    };
+    (@fz $c:tt $s:tt $a:tt $h:tt & mut $($t:tt)*) => {
+        $crate::__ag!(@fzno $c)
+    };
+    (@fz [[x $($b:tt)*] $($c:tt)*] $s:tt $a:tt $h:tt & $i:ident $($t:tt)*) => {
+        $crate::__ag!(@fzop [[$($b)*] $($c)*] $s $a $h [& $i] $($t)*)
+    };
+    (@fz [[x $($b:tt)*] $($c:tt)*] $s:tt $a:tt $h:tt $i:ident $($t:tt)*) => {
+        $crate::__ag!(@fzop [[$($b)*] $($c)*] $s $a $h [$i] $($t)*)
+    };
+    (@fz [[x $($b:tt)*] $($c:tt)*] $s:tt [$($a:tt)*] $h:tt $l:literal $($t:tt)*) => {
+        $crate::__ag!(@fzop [[$($b)*] $($c)*] $s [$($a)* $l] $h [] $($t)*)
+    };
+    (@fz $c:tt $($rest:tt)*) => {
+        $crate::__ag!(@fzno $c)
+    };
+
+    // A method call or a longer path ending in a call is not simple.
+    (@fzop $c:tt $s:tt $a:tt $h:tt [$($p:tt)+] . $f:ident ( $($x:tt)* ) $($t:tt)*) => {
+        $crate::__ag!(@fzno $c)
+    };
+    (@fzop $c:tt $s:tt $a:tt $h:tt [$($p:tt)+] . $f:ident :: $($t:tt)*) => {
+        $crate::__ag!(@fzno $c)
+    };
+    (@fzop $c:tt $s:tt $a:tt $h:tt [$($p:tt)+] . $f:tt $($t:tt)*) => {
+        $crate::__ag!(@fzop $c $s $a $h [$($p)+ . $f] $($t)*)
+    };
+    (@fzop $c:tt $s:tt $a:tt $h:tt [$($p:tt)+] :: $i:ident $($t:tt)*) => {
+        $crate::__ag!(@fzop $c $s $a $h [$($p)+ :: $i] $($t)*)
+    };
+    (@fzop $c:tt $s:tt [$($a:tt)*] $h:tt $p:tt + $($t:tt)*) => {
+        $crate::__ag!(@fzput $c $s [$($a)*] $p [+] $($t)*)
+    };
+    (@fzop $c:tt $s:tt [$($a:tt)*] $h:tt $p:tt - $($t:tt)*) => {
+        $crate::__ag!(@fzput $c $s [$($a)*] $p [-] $($t)*)
+    };
+    (@fzop $c:tt $s:tt [$($a:tt)*] $h:tt $p:tt * $($t:tt)*) => {
+        $crate::__ag!(@fzput $c $s [$($a)*] $p [*] $($t)*)
+    };
+    (@fzop $c:tt $s:tt [$($a:tt)*] $h:tt $p:tt / $($t:tt)*) => {
+        $crate::__ag!(@fzput $c $s [$($a)*] $p [/] $($t)*)
+    };
+    (@fzop $c:tt $s:tt [$($a:tt)*] $h:tt $p:tt % $($t:tt)*) => {
+        $crate::__ag!(@fzput $c $s [$($a)*] $p [%] $($t)*)
+    };
+    // The end of an inner bracket: go back to what was around it.
+    (@fzop $c:tt [[[$($a0:tt)*] [$($t:tt)*]] $($s:tt)*] [$($a:tt)*] $h:tt []) => {
+        $crate::__ag!(@fzop $c [$($s)*] [$($a0)* ($($a)*)] $h [] $($t)*)
+    };
+    (@fzop $c:tt [[[$($a0:tt)*] [$($t:tt)*]] $($s:tt)*] [$($a:tt)*] $h:tt [$($p:tt)+]) => {
+        $crate::__ag!(@fzop $c [$($s)*] [$($a0)* ($($a)* $crate::__ag!(@lift $($p)+))] $h [] $($t)*)
+    };
+    // The end of the whole bracket. With no operator there is nothing to
+    // fuse, and wrapping a lone array would move what is now only borrowed.
+    (@fzop [$b:tt $k:tt $g:tt [$($t:tt)*]] [] [$($a:tt)*] [op] []) => {
+        $crate::__ag!(@post $k [($($a)*)] $($t)*)
+    };
+    (@fzop [$b:tt $k:tt $g:tt [$($t:tt)*]] [] [$($a:tt)*] [op] [$($p:tt)+]) => {
+        $crate::__ag!(@post $k [($($a)* $crate::__ag!(@lift $($p)+))] $($t)*)
+    };
+    (@fzop $c:tt $($rest:tt)*) => {
+        $crate::__ag!(@fzno $c)
+    };
+    (@fzput $c:tt $s:tt [$($a:tt)*] [] [$o:tt] $($t:tt)*) => {
+        $crate::__ag!(@fz $c $s [$($a)* $o] [op] $($t)*)
+    };
+    (@fzput $c:tt $s:tt [$($a:tt)*] [$($p:tt)+] [$o:tt] $($t:tt)*) => {
+        $crate::__ag!(@fz $c $s [$($a)* $crate::__ag!(@lift $($p)+) $o] [op] $($t)*)
+    };
+    (@fzno [$b:tt $k:tt [$($g:tt)*] [$($t:tt)*]]) => {
+        $crate::__ag!(@open [@g $k [] () [$($t)*]] $($g)*)
+    };
+    // An array becomes a lazy leaf; anything else is returned as it was.
+    (@lift $($p:tt)+) => {{
+        #[allow(unused_imports)]
+        use $crate::__fuse::PlainKind as _;
+        let value = $($p)+;
+        let probe = $crate::__fuse::Probe(value);
+        probe.kind().lift(probe.0)
+    }};
+
     // ---------- errors ----------
     (@bad $m:expr) => {
         ::core::compile_error!(::core::concat!("ag!: ", $m, ". ", $crate::__ag!(@help)))
@@ -290,10 +415,11 @@ macro_rules! __ag {
 /// Writes a whole array expression in short ASCII symbols.
 ///
 /// `ag!(…)` takes one expression and expands it, at compile time, into the
-/// typed method calls you could write by hand. Nothing is parsed at run
-/// time, and the expansion does no allocation or copy beyond what those
-/// methods do. Shapes stay in the type, so a shape mismatch is still a
-/// compile error.
+/// typed method calls you could write by hand, or, under a reduction or
+/// scan, into [one loop](#one-loop) that gives the same result. Nothing is
+/// parsed at run time, and the expansion does no allocation or copy beyond
+/// what those methods do. Shapes stay in the type, so a shape mismatch is
+/// still a compile error.
 ///
 /// The name is short, like the notation, and is the crate's initials.
 ///
@@ -376,6 +502,71 @@ macro_rules! __ag {
 /// `>#.x - <#.x` works because both sides reduce along the rows and both
 /// are `R × 1`. `>#x - <#.x` is `1 × C` minus `R × 1`, a compile error unless
 /// both are `1 × 1`.
+///
+/// # One loop
+///
+/// A reduction or scan of a bracketed elementwise expression computes each
+/// element as it is needed, without building the intermediate arrays.
+/// `+#((x - y) * x + y)` makes one `1 × C` result and no `R × C` array.
+///
+/// ```
+/// use arrayglyph::{ag, Array};
+///
+/// let x = Array::from_rows([[1.0_f64, 2.0], [3.0, 4.0]]);
+/// let y = Array::from_rows([[0.5_f64, 0.5], [0.5, 0.5]]);
+/// let one_loop = ag!(+#((&x - &y) * &x + &y));
+/// let by_methods = (&(&(&x - &y) * &x) + &y).sum::<0>();
+/// assert_eq!(one_loop, by_methods);
+/// ```
+///
+/// The values are the same bit for bit: each element is computed the same
+/// way and folded in the same order. Every operand is evaluated once, left
+/// to right, and is moved or borrowed as written. A scan builds its result
+/// array and nothing else.
+///
+/// The bracket is fused only when everything in it is a name, a field or
+/// path (`self.x`, `consts::X`), or a literal, each perhaps with `&`, joined
+/// by `+ - * / %`, unary `-` and more brackets, with at least one of those
+/// operators. It must also be short: at most 16 tokens between the outer
+/// brackets (`&x` is two), and at most 12 operands, inner brackets and
+/// minus signs in all.
+///
+/// Everything else runs as separate method calls, one array per step:
+///
+/// - elementwise expressions that are not under a reduction or scan;
+/// - a bracket holding a call, an index, `@`, `~`, a symbol, `{ }`, `!`,
+///   `?`, `as`, `&mut`, a dereference, a turbofish, an array literal or a
+///   path that starts with `::`;
+/// - a bracket followed by `.`, `?`, `(…)` or `[…]`, which bind first;
+/// - a longer bracket, and a symbol applied to another prefix, as in
+///   `+#-(x - y)`.
+///
+/// The matrix product `@` always builds its result.
+///
+/// Two things can tell the difference. An element type whose operators have
+/// side effects sees them called element by element instead of array by
+/// array, and where two different integer operations would overflow, the
+/// panic may name the other one. An operand of your own type, with its own
+/// operator against [`Array`](crate::Array), cannot join a fused bracket: put that part
+/// in `{ }`.
+///
+/// A shape mismatch inside a fused bracket names both shapes:
+///
+/// ```compile_fail,E0277
+/// use arrayglyph::{ag, Array};
+/// let x = Array::<f64, 2, 3>::splat(1.0);
+/// let y = Array::<f64, 3, 2>::splat(1.0);
+/// let _ = ag!(+#(x - y)); // ag!: shape mismatch: Shape<2, 3> against Shape<3, 2>
+/// ```
+///
+/// An operand written without `&` is still moved:
+///
+/// ```compile_fail,E0382
+/// use arrayglyph::{ag, Array};
+/// let x = Array::from_rows([[1.0_f64, 2.0], [3.0, 4.0]]);
+/// let _ = ag!(+#(x - 1.0));
+/// let _ = x.shape();
+/// ```
 ///
 /// # Very long expressions
 ///

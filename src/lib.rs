@@ -40,6 +40,10 @@
 //!
 //! See `DESIGN.md` in the repository for the full design and roadmap.
 
+/// Support code for `ag!`'s one-loop evaluation. Not part of the API.
+#[doc(hidden)]
+#[path = "fuse.rs"]
+pub mod __fuse;
 mod array;
 mod macros;
 pub mod op;

@@ -825,8 +825,9 @@ bidirectional printer with method and macro styles, and the
 precision-aware `Display`, and `table::Table`, a small labelled-CSV
 loader that checks the data’s shape once at load time.
 
-**Phase 2** is planned to add the `ag!` symbols to the printer, one loop per
-`ag!` expression with no temporary arrays, a general inner product and outer product
+**Phase 2** is planned to add the `ag!` symbols to the printer, more one-loop
+evaluation in `ag!` (short brackets under a reduction or scan have it
+today), a general inner product and outer product
 (`a ∘.× b`), forks and atops such as `(+/ ÷ ≢)`, optional Rayon
 parallel variants for associative reductions, richer span rendering in
 the printer, and property tests against a loop-level reference.

@@ -1,0 +1,307 @@
+//! The one-loop form of `ag!(+#( … ))` against the method calls, which build
+//! every intermediate array.
+
+use std::cell::RefCell;
+use std::ops::{Add, Mul, Sub};
+
+use arrayglyph::op::{Div, Sub as SubOp};
+use arrayglyph::{Array, ag};
+
+/// An element that writes down what was done to it, in order.
+#[derive(Debug, Clone, PartialEq, PartialOrd)]
+struct Term(String);
+
+thread_local! {
+    static LOG: RefCell<Vec<char>> = const { RefCell::new(Vec::new()) };
+}
+
+fn term(op: char, a: Term, b: Term) -> Term {
+    LOG.with_borrow_mut(|log| log.push(op));
+    Term(format!("({} {op} {})", a.0, b.0))
+}
+
+impl Add for Term {
+    type Output = Term;
+    fn add(self, rhs: Term) -> Term {
+        term('+', self, rhs)
+    }
+}
+
+impl Sub for Term {
+    type Output = Term;
+    fn sub(self, rhs: Term) -> Term {
+        term('-', self, rhs)
+    }
+}
+
+impl Mul for Term {
+    type Output = Term;
+    fn mul(self, rhs: Term) -> Term {
+        term('*', self, rhs)
+    }
+}
+
+fn terms<const R: usize, const C: usize>(name: &str) -> Array<Term, R, C> {
+    Array::from_fn(|r, c| Term(format!("{name}{r}.{c}")))
+}
+
+fn log_of<T>(f: impl FnOnce() -> T) -> String {
+    LOG.with_borrow_mut(Vec::clear);
+    f();
+    LOG.with_borrow(|log| log.iter().collect())
+}
+
+/// The sign that the loop really is one loop: each element goes through the
+/// whole expression before the next one starts.
+#[test]
+fn elements_are_taken_through_the_whole_expression_one_at_a_time() {
+    let (x, y) = (terms::<1, 3>("x"), terms::<1, 3>("y"));
+    assert_eq!(log_of(|| ag!(+#.((&x - &y) * &x))), "-*-*+-*+");
+    // Method calls finish one operator over the whole array first.
+    assert_eq!(log_of(|| (&(&x - &y) * &x).sum::<1>()), "---***++");
+}
+
+/// Every element of every result is built by the same operations in the same
+/// order as in the method form, for every reduction and scan.
+fn same_operations<const R: usize, const C: usize>() {
+    let (x, y, z) = (terms::<R, C>("x"), terms::<R, C>("y"), terms::<R, C>("z"));
+    let e = || &(&(&x - &y) * &x) + &z;
+    assert_eq!(ag!(+#((&x - &y) * &x + &z)), e().sum::<0>());
+    assert_eq!(ag!(*#((&x - &y) * &x + &z)), e().prod::<0>());
+    assert_eq!(ag!(>#((&x - &y) * &x + &z)), e().max::<0>());
+    assert_eq!(ag!(<#((&x - &y) * &x + &z)), e().min::<0>());
+    assert_eq!(ag!(-#((&x - &y) * &x + &z)), e().reduce_axis::<0>(SubOp));
+    assert_eq!(ag!(+#:((&x - &y) * &x + &z)), e().cumsum::<0>());
+    assert_eq!(ag!(*#:((&x - &y) * &x + &z)), e().cumprod::<0>());
+    assert_eq!(ag!(>#:((&x - &y) * &x + &z)), e().cummax::<0>());
+    assert_eq!(ag!(<#:((&x - &y) * &x + &z)), e().cummin::<0>());
+    assert_eq!(ag!(-#:((&x - &y) * &x + &z)), e().scan_axis::<0>(SubOp));
+    assert_eq!(ag!(+#.((&x - &y) * &x + &z)), e().sum::<1>());
+    assert_eq!(ag!(*#.((&x - &y) * &x + &z)), e().prod::<1>());
+    assert_eq!(ag!(>#.((&x - &y) * &x + &z)), e().max::<1>());
+    assert_eq!(ag!(<#.((&x - &y) * &x + &z)), e().min::<1>());
+    assert_eq!(ag!(-#.((&x - &y) * &x + &z)), e().reduce_axis::<1>(SubOp));
+    assert_eq!(ag!(+#:.((&x - &y) * &x + &z)), e().cumsum::<1>());
+    assert_eq!(ag!(*#:.((&x - &y) * &x + &z)), e().cumprod::<1>());
+    assert_eq!(ag!(>#:.((&x - &y) * &x + &z)), e().cummax::<1>());
+    assert_eq!(ag!(<#:.((&x - &y) * &x + &z)), e().cummin::<1>());
+    assert_eq!(ag!(-#:.((&x - &y) * &x + &z)), e().scan_axis::<1>(SubOp));
+}
+
+#[test]
+fn every_reduction_and_scan_does_the_same_operations() {
+    same_operations::<2, 2>();
+    same_operations::<3, 5>();
+    same_operations::<5, 2>();
+    same_operations::<4, 4>();
+}
+
+/// SplitMix64, as in `tests/laws.rs`.
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    /// Mostly ordinary values of mixed size, sometimes one that would show a
+    /// changed fold order or starting value.
+    fn floats<const R: usize, const C: usize>(&mut self) -> Array<f64, R, C> {
+        const SPECIAL: [f64; 8] = [
+            0.0,
+            -0.0,
+            1e16,
+            -1e16,
+            f64::MAX,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::NAN,
+        ];
+        Array::from_fn(|_, _| {
+            let n = self.next();
+            if n % 16 == 0 {
+                SPECIAL[(n / 16 % 8) as usize]
+            } else {
+                (n % 2000) as f64 / 7.0 - 142.0
+            }
+        })
+    }
+
+    fn ints<const R: usize, const C: usize>(&mut self) -> Array<i64, R, C> {
+        Array::from_fn(|_, _| (self.next() % 9) as i64 - 4)
+    }
+}
+
+/// Same bits, or both NaN: Rust does not say which NaN payload comes out.
+fn same_bits<const R: usize, const C: usize>(
+    got: Array<f64, R, C>,
+    want: Array<f64, R, C>,
+    case: &str,
+) {
+    for (g, w) in got.iter().zip(&want) {
+        assert!(
+            g.to_bits() == w.to_bits() || (g.is_nan() && w.is_nan()),
+            "{case}: {got:?} != {want:?}"
+        );
+    }
+}
+
+fn floats_and_ints<const R: usize, const C: usize>() {
+    for seed in 0..200 {
+        let mut rng = Rng(seed);
+        let (x, y) = (rng.floats::<R, C>(), rng.floats::<R, C>());
+        let case = format!("seed {seed} {R}x{C}");
+        let e = || &(&(&x - &y) * &x) + &y;
+        same_bits(ag!(+#((&x - &y) * &x + &y)), e().sum::<0>(), &case);
+        same_bits(ag!(+#.((&x - &y) * &x + &y)), e().sum::<1>(), &case);
+        same_bits(ag!(>#(-&x / &y)), (&-&x / &y).max::<0>(), &case);
+        same_bits(
+            ag!(<#.(&x % &y * 0.5)),
+            (&(&x % &y) * 0.5).min::<1>(),
+            &case,
+        );
+        same_bits(ag!(/#:(&x + 1.0)), (&x + 1.0).scan_axis::<0>(Div), &case);
+        same_bits(
+            ag!(*#:.(&x - &y - 2.0)),
+            (&(&x - &y) - 2.0).cumprod::<1>(),
+            &case,
+        );
+
+        let (a, b) = (rng.ints::<R, C>(), rng.ints::<R, C>());
+        assert_eq!(
+            ag!(+#(&a * &b - &a)),
+            (&(&a * &b) - &a).sum::<0>(),
+            "{case}"
+        );
+        assert_eq!(
+            ag!(+#.(-(&a + &b) * 3)),
+            (-(&a + &b) * 3).sum::<1>(),
+            "{case}"
+        );
+        assert_eq!(
+            ag!(>#:(&a - (&b - &a))),
+            (&a - &(&b - &a)).cummax::<0>(),
+            "{case}"
+        );
+    }
+}
+
+#[test]
+fn floats_match_to_the_bit_and_integers_exactly() {
+    floats_and_ints::<2, 2>();
+    floats_and_ints::<3, 7>();
+    floats_and_ints::<16, 3>();
+    floats_and_ints::<9, 17>();
+}
+
+#[cfg(debug_assertions)]
+#[test]
+#[should_panic(expected = "overflow")]
+fn integer_overflow_still_panics_in_the_elements() {
+    let x = Array::from_rows([[i64::MAX, 0], [0, 0]]);
+    let _ = ag!(+#(&x + 1));
+}
+
+#[cfg(debug_assertions)]
+#[test]
+#[should_panic(expected = "overflow")]
+fn integer_overflow_still_panics_in_the_fold() {
+    let x = Array::from_rows([[i64::MAX, 0], [1, 0]]);
+    let _ = ag!(+#(&x * 1));
+}
+
+#[test]
+fn borrowed_operands_stay_and_a_lone_operand_is_not_moved() {
+    let x = Array::from_rows([[1.0_f64, 2.0], [3.0, 4.0]]);
+    let _ = ag!(+#(&x - &x));
+    let _ = ag!(+#(x) + >#((x)));
+    let _ = ag!(+#(&x));
+    let _ = x.clone();
+    // Owned operands are taken, as the operator alone would take them.
+    let y = x.clone();
+    assert_eq!(ag!(+#(y - 1.0)).as_slice(), &[2.0, 4.0]);
+    assert_eq!(ag!(+#(x * 2.0)).as_slice(), &[8.0, 12.0]);
+}
+
+/// Operands of every accepted spelling, scalars among them.
+#[test]
+fn names_fields_paths_references_and_scalars() {
+    mod scale {
+        pub const BY: f64 = 3.0;
+    }
+    struct Holder {
+        values: Array<f64, 2, 2>,
+        pair: (Array<f64, 2, 2>, f64),
+    }
+    let h = Holder {
+        values: Array::from_rows([[1.0, 2.0], [3.0, 4.0]]),
+        pair: (Array::splat(1.0), 2.0),
+    };
+    let r = &h.values;
+    let unsuffixed = 10.0;
+    let k = 2;
+    let ints = Array::from_rows([[1_i64, 2], [3, 4]]);
+    // A scalar with a type settles the elements' type, as it always did.
+    let wide = Array::from_rows([[1.0, 2.0], [3.0, 4.0]]);
+    assert_eq!(ag!(+#(&wide - 1.0_f32)).as_slice(), &[2.0, 4.0]);
+    assert_eq!(
+        ag!(+#(&h.values * scale::BY - &h.pair.0 * h.pair.1)).as_slice(),
+        &[8.0, 14.0]
+    );
+    assert_eq!(ag!(+#(r - r * unsuffixed)).as_slice(), &[-36.0, -54.0]);
+    assert_eq!(
+        ag!(+#(&ints * k + &ints * (k + 1) % 7)).as_slice(),
+        &[13, 23]
+    );
+}
+
+/// Generic element types and shapes go through the same path.
+#[test]
+fn works_inside_generic_functions() {
+    fn spread<T, const R: usize, const C: usize>(x: &Array<T, R, C>, lo: T) -> Array<T, R, 1>
+    where
+        T: Clone + Add<Output = T> + Sub<Output = T> + Mul<Output = T> + PartialOrd,
+    {
+        let shift = Array::<T, R, C>::splat(lo);
+        ag!(+#.(x - &shift))
+    }
+    fn halve<S: Clone + std::ops::Div<Output = S>>(a: S, two: S) -> S {
+        ag!((a) / two)
+    }
+    let x = Array::from_rows([[1, 2], [3, 4]]);
+    assert_eq!(spread(&x, 1).as_slice(), &[1, 5]);
+    assert_eq!(halve(8, 2), 4);
+}
+
+/// Anything with a call, `@`, `~` or a suffix is read the ordinary way, and
+/// each operand is still evaluated once, from left to right.
+#[test]
+fn other_brackets_are_left_alone() {
+    let calls = RefCell::new(Vec::new());
+    let make = |name: &'static str| {
+        calls.borrow_mut().push(name);
+        Array::from_rows([[1.0_f64, 2.0], [3.0, 4.0]])
+    };
+    assert_eq!(
+        ag!(+#(make("a") - make("b") * 2.0)).as_slice(),
+        &[-4.0, -6.0]
+    );
+    assert_eq!(*calls.borrow(), ["a", "b"]);
+
+    let x = make("x");
+    assert_eq!(ag!(+#(&x @ &x - &x)), (&x.matmul(&x) - &x).sum::<0>());
+    assert_eq!(ag!(+#(~&x - &x)), (&x.transpose() - &x).sum::<0>());
+    assert_eq!(
+        ag!(+#(&x - &x).transpose()),
+        (&x - &x).transpose().sum::<0>()
+    );
+    assert_eq!(
+        ag!(>#(+#:x.clone() - &x)),
+        (&x.cumsum::<0>() - &x).max::<0>()
+    );
+    assert_eq!(ag!(~(&x + &x)), (&x + &x).transpose());
+}

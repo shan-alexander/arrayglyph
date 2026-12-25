@@ -428,8 +428,15 @@ in the README and in the macro's documentation. The choices behind it:
 * **Unknown syntax is an error that lists the symbols.** `{ … }` is the way
   through for other Rust.
 
-Today each symbol is one method call, so every intermediate result is its own
-array. Building one loop from the whole expression is on the roadmap.
+**One loop under a reduction or scan.** For `+#((x - y) * x + y)` the macro
+wraps each operand of the bracket in a lazy leaf, so Rust's own operators
+build a tree that the reduction walks a row at a time. Values, fold order and
+evaluation order are those of the method calls; only the intermediate arrays
+go. Only brackets of names, fields, paths and literals are fused, because
+nothing there has a side effect to reorder, and only short ones: the macro has
+to scan a bracket before it knows, and that scan costs recursion steps. Every
+other symbol is still one method call with its own result. The macro's
+documentation lists the exact rules.
 
 ## 9. Pretty-printer
 
@@ -559,7 +566,9 @@ broadcasting, forks and `≢`, argmax, comparisons, labelled results).
 
 * **Symbols in the printer**: parse and print the `ag!` notation, with round
   trips against glyph text.
-* **One loop per `ag!` expression**, without temporary arrays.
+* **More fusion in `ag!`**: outside reductions, and through `~` and calls.
+  Short bracketed expressions under a reduction or scan already run as one
+  loop (§8.1).
 * **Outer and inner product macros.** `outer!(*, a, b)` (`a ∘.× b`) and a
   general `inner!(+, *, a, b)` (`a +.× b` with any pair of functions; today
   only `+.×` / `matmul` exists).
