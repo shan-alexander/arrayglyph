@@ -305,3 +305,110 @@ fn other_brackets_are_left_alone() {
     );
     assert_eq!(ag!(~(&x + &x)), (&x + &x).transpose());
 }
+
+/// A whole `ag!` call is one loop too.
+#[test]
+fn a_whole_expression_is_one_loop() {
+    let (x, y) = (terms::<1, 3>("x"), terms::<1, 3>("y"));
+    assert_eq!(log_of(|| ag!((&x - &y) * &x + &y)), "-*+-*+-*+");
+    assert_eq!(log_of(|| &(&(&x - &y) * &x) + &y), "---***+++");
+    assert_eq!(ag!((&x - &y) * &x + &y), &(&(&x - &y) * &x) + &y);
+    assert_eq!(ag!(((&x - &y) * &x)), &(&x - &y) * &x);
+}
+
+fn whole_expressions<const R: usize, const C: usize>() {
+    for seed in 0..200 {
+        let mut rng = Rng(seed);
+        let (x, y) = (rng.floats::<R, C>(), rng.floats::<R, C>());
+        let case = format!("seed {seed} {R}x{C}");
+        let two = 2.0_f64;
+        let e = &(&(&x - &y) * &x) + &y;
+        same_bits(ag!((&x - &y) * &x + &y), e.clone(), &case);
+        // Owned operands on the left, on the right and on both sides.
+        let (a, b) = (x.clone(), y.clone());
+        same_bits(ag!((a - &y) * &x + b), e.clone(), &case);
+        let (a, b) = (x.clone(), y.clone());
+        same_bits(ag!((&x - b) * a + &y), e, &case);
+        let a = x.clone();
+        same_bits(ag!(a / two % 3.0_f64), &(&x / 2.0) % 3.0, &case);
+        same_bits(ag!(-(&x + &y)), -(&x + &y), &case);
+        same_bits(ag!(&y * -(-&x)), &y * &-(-&x), &case);
+
+        let (a, b) = (rng.ints::<R, C>(), rng.ints::<R, C>());
+        assert_eq!(ag!(&a * &b - &a * 3), &(&a * &b) - &(&a * 3), "{case}");
+        assert_eq!(ag!(&a - (&b - &a)), &a - &(&b - &a), "{case}");
+        assert_eq!(ag!(--&a), a, "{case}");
+        assert_eq!(ag!(+#(&b * -(-&a))), (&b * &a).sum::<0>(), "{case}");
+    }
+}
+
+#[test]
+fn whole_expressions_match_the_methods() {
+    whole_expressions::<2, 2>();
+    whole_expressions::<4, 1>();
+    whole_expressions::<3, 7>();
+    whole_expressions::<16, 3>();
+    whole_expressions::<9, 17>();
+}
+
+/// No new array is made when the leftmost operand is owned.
+///
+/// This is `Vec`'s in-place `collect`, which std performs but does not promise.
+/// If this fails on a new compiler, results are still right, only slower.
+#[test]
+fn an_owned_leftmost_operand_gives_its_storage_to_the_result() {
+    let y = Array::<f64, 5, 7>::splat(3.0);
+    let x = Array::<f64, 5, 7>::from_fn(|r, c| (r * c) as f64);
+    let at = x.as_slice().as_ptr();
+    let z = ag!((x - &y) * &y + 1.0);
+    assert_eq!(z.as_slice().as_ptr(), at);
+    let z = ag!(+#:(z * 2.0 - &y));
+    assert_eq!(z.as_slice().as_ptr(), at);
+}
+
+#[test]
+fn whole_expressions_of_plain_values_stay_plain() {
+    let (a, b, c) = (2.0_f64, 3.0, 4);
+    assert_eq!(ag!(a + b * a), 8.0);
+    assert_eq!(ag!((c - 1) * c % 5), 2);
+    assert_eq!(ag!(-a - b), -5.0);
+    let (s, t) = (String::from("a"), String::from("b"));
+    assert_eq!(ag!(s + &t + "c"), "abc");
+}
+
+/// An element type without `Clone` keeps the operators it has when owned.
+#[test]
+fn owned_elements_need_not_be_clone() {
+    #[derive(Debug, PartialEq)]
+    struct Token(i32);
+    impl std::ops::Neg for Token {
+        type Output = Token;
+        fn neg(self) -> Token {
+            Token(-self.0)
+        }
+    }
+    let x = Array::from_rows([[Token(1), Token(2)]]);
+    assert_eq!(ag!(--x), Array::from_rows([[Token(1), Token(2)]]));
+}
+
+/// The element type and the shape still flow both ways.
+#[test]
+fn whole_expressions_infer_shapes_and_literals() {
+    fn blend<T, const R: usize, const C: usize>(
+        x: &Array<T, R, C>,
+        y: &Array<T, R, C>,
+    ) -> Array<T, R, C>
+    where
+        T: Clone + Add<Output = T> + Sub<Output = T> + Mul<Output = T>,
+    {
+        ag!((x - y) * x + y)
+    }
+    let x = Array::from_rows([[1, 2], [3, 4]]);
+    let ones = Array::splat(1);
+    assert_eq!(blend(&x, &ones).as_slice(), &[1, 3, 7, 13]);
+    let zeros = Array::splat(0);
+    let got: Array<i32, 2, 2> = ag!(&x * &x - &zeros);
+    assert_eq!(got.as_slice(), &[1, 4, 9, 16]);
+    let literals = Array::from_rows([[1.0, 2.0]]);
+    assert_eq!(ag!(&literals * 2.0_f32 + 1.0).as_slice(), &[3.0, 5.0]);
+}

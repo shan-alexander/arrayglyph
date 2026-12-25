@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+* `ag!((x - y) * x + y)`: a short elementwise expression that is the whole
+  `ag!` call now runs as one loop with at most one new array, not one loop
+  per operator.
+* `ag!` accepts two unary minuses in a row next to another operand under a
+  reduction, as in `+#(&b * -(-&a))`. It used to be a type error.
+
 ## 0.1.0
 
 The first release. Needs Rust 1.85 or later.

@@ -216,6 +216,56 @@ fn size<const R: usize, const C: usize>() {
     );
 }
 
+/// Whole expressions, against the same operators written without `ag!`.
+///
+/// Unlike `compare`, each way runs on its own. On arrays of several megabytes
+/// the versions otherwise trade memory with the operating system on every
+/// turn, and that costs more than the arithmetic.
+fn whole<const R: usize, const C: usize>() {
+    let x = Array::<f64, R, C>::from_fn(|r, c| ((r * 31 + c * 17) % 97) as f64 * 0.1);
+    let y = Array::<f64, R, C>::from_fn(|r, c| ((r * 13 + c * 29) % 89) as f64 * 0.3);
+    let y = &y;
+    let calls = (1_000_000 / (R * C + 50)).max(1);
+
+    let lent = |f: &dyn Fn(&Array<f64, R, C>) -> Array<f64, R, C>| {
+        let samples = (0..40).map(|_| sample(calls as u32, &mut || f(black_box(&x))));
+        samples.fold(f64::MAX, f64::min)
+    };
+    // The copies that are given away are made before the clock starts.
+    let given = |f: &dyn Fn(Array<f64, R, C>) -> Array<f64, R, C>| {
+        let samples = (0..40).map(|_| {
+            let mut copies = vec![x.clone(); calls].into_iter();
+            sample(calls as u32, &mut || {
+                f(black_box(copies.next().expect("one copy per call")))
+            })
+        });
+        samples.fold(f64::MAX, f64::min)
+    };
+    let row = |name: &str, operators: f64, fused: f64| {
+        println!(
+            "| `{name}` | {R}×{C} | {} | {} | {:.2}× |",
+            time(operators),
+            time(fused),
+            operators / fused
+        );
+    };
+    row(
+        "(&x - &y) * &x + &y",
+        lent(&|x| &(x - y) * x + y),
+        lent(&|x| ag!((x - y) * x + y)),
+    );
+    row(
+        "(x - &y) * &y + &y",
+        given(&|x| (x - y) * y + y),
+        given(&|x| ag!((x - y) * y + y)),
+    );
+    row(
+        "x * 2.0 + 1.0",
+        given(&|x| x * 2.0 + 1.0),
+        given(&|x| ag!(x * 2.0 + 1.0)),
+    );
+}
+
 fn main() {
     println!("| work | size | 27fdea6 | now | hand loop | 27fdea6 ÷ now |");
     println!("|---|---|---|---|---|---|");
@@ -223,4 +273,11 @@ fn main() {
     size::<100, 10>();
     size::<1000, 100>();
     size::<100_000, 20>();
+
+    println!("\n| whole expression | size | operators | ag! | operators ÷ ag! |");
+    println!("|---|---|---|---|---|");
+    whole::<4, 4>();
+    whole::<100, 10>();
+    whole::<1000, 100>();
+    whole::<100_000, 20>();
 }
