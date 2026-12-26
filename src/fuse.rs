@@ -159,11 +159,18 @@ impl<N: Node<T>, T, const R: usize, const C: usize> Evaluate for Lazy<N, T, R, C
     }
 }
 
-/// A node of an expression: it can produce any one row of its value, or all
-/// of it.
+/// A node of an expression: it can produce any one row of its value, each row
+/// in turn, or all of it.
 pub trait Node<T> {
     /// The elements of row `r`, left to right.
     fn row<'a>(&'a self, r: usize) -> impl Iterator<Item = T>
+    where
+        T: 'a;
+
+    /// Each row from the top down, for `C >= 1`. A row found by its number
+    /// costs a bounds check in every leaf, and that adds up when the rows are
+    /// short.
+    fn rows<'a>(&'a self) -> impl Iterator<Item = impl Iterator<Item = T>>
     where
         T: 'a;
 
@@ -187,6 +194,15 @@ where
         T: 'a,
     {
         self.0.borrow().as_slice()[r * C..][..C].iter().cloned()
+    }
+
+    #[inline]
+    fn rows<'a>(&'a self) -> impl Iterator<Item = impl Iterator<Item = T>>
+    where
+        T: 'a,
+    {
+        let rows = self.0.borrow().as_slice().chunks_exact(C);
+        rows.map(|row| row.iter().cloned())
     }
 
     #[inline]
@@ -231,6 +247,15 @@ impl<T, L: Node<T>, Rhs: Node<T>, O: Apply<T>> Node<T> for Zip<L, Rhs, O> {
     }
 
     #[inline]
+    fn rows<'a>(&'a self) -> impl Iterator<Item = impl Iterator<Item = T>>
+    where
+        T: 'a,
+    {
+        let rows = self.0.rows().zip(self.1.rows());
+        rows.map(|(left, right)| left.zip(right).map(|(a, b)| O::apply(a, b)))
+    }
+
+    #[inline]
     fn into_all(self) -> impl Iterator<Item = T> {
         self.0
             .into_all()
@@ -252,6 +277,15 @@ impl<T: Clone, L: Node<T>, O: Apply<T>> Node<T> for WithScalar<L, T, O> {
     }
 
     #[inline]
+    fn rows<'a>(&'a self) -> impl Iterator<Item = impl Iterator<Item = T>>
+    where
+        T: 'a,
+    {
+        let rows = self.0.rows();
+        rows.map(|row| row.map(|a| O::apply(a, self.1.clone())))
+    }
+
+    #[inline]
     fn into_all(self) -> impl Iterator<Item = T> {
         self.0.into_all().map(move |a| O::apply(a, self.1.clone()))
     }
@@ -267,6 +301,14 @@ impl<T: core::ops::Neg<Output = T>, N: Node<T>> Node<T> for Negate<N> {
         T: 'a,
     {
         self.0.row(r).map(|a| -a)
+    }
+
+    #[inline]
+    fn rows<'a>(&'a self) -> impl Iterator<Item = impl Iterator<Item = T>>
+    where
+        T: 'a,
+    {
+        self.0.rows().map(|row| row.map(|a| -a))
     }
 
     #[inline]
@@ -417,12 +459,23 @@ impl<const R: usize, const C: usize> LazyAxis<R, C> for Axis<0> {
                  vector) is unchanged by it; use axis 1, e.g. `reduce!(+[1], v)` or `v.sum::<1>()`"
             )
         };
-        // One accumulator per column, filled a row at a time, so each
-        // column still folds from the top down.
-        let mut acc: Vec<T> = node.row(0).collect();
-        for r in 1..R {
-            for (a, x) in acc.iter_mut().zip(node.row(r)) {
-                *a = O::apply(a.clone(), x);
+        if C == 0 {
+            return array(Vec::new());
+        }
+        // One accumulator per column. Two rows go in per pass, which halves
+        // the loads and stores of the accumulators; each column still folds
+        // from the top down.
+        let mut rows = node.rows();
+        let mut acc: Vec<T> = rows.next().expect("R >= 2").collect();
+        while let Some(row) = rows.next() {
+            if let Some(next) = rows.next() {
+                for ((a, x), y) in acc.iter_mut().zip(row).zip(next) {
+                    *a = O::apply(O::apply(a.clone(), x), y);
+                }
+            } else {
+                for (a, x) in acc.iter_mut().zip(row) {
+                    *a = O::apply(a.clone(), x);
+                }
             }
         }
         array(acc)

@@ -5,6 +5,10 @@
 * `ag!((x - y) * x + y)`: a short elementwise expression that is the whole
   `ag!` call now runs as one loop with at most one new array, not one loop
   per operator.
+* `ag!`: a reduction down the columns of a bracket, as in
+  `+#((x - y) * x + y)`, takes two rows per pass and finds them without a
+  bounds check each. It took half the time at 100×10 and about 30% less at
+  1000×100. Results are the same to the bit.
 * `ag!` accepts two unary minuses in a row next to another operand under a
   reduction, as in `+#(&b * -(-&a))`. It used to be a type error.
 
