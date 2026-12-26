@@ -96,6 +96,13 @@ fn every_reduction_and_scan_does_the_same_operations() {
     same_operations::<4, 4>();
 }
 
+#[test]
+fn rows_without_columns_reduce_to_an_empty_row() {
+    let (x, y) = (Array::<f64, 3, 0>::default(), Array::<f64, 3, 0>::default());
+    let sums: Array<f64, 1, 0> = ag!(+#((&x - &y) * 2.0));
+    assert_eq!(sums, (&(&x - &y) * 2.0).sum::<0>());
+}
+
 /// SplitMix64, as in `tests/laws.rs`.
 struct Rng(u64);
 
