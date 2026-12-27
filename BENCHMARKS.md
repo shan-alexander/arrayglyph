@@ -10,10 +10,10 @@ cargo bench --bench versions --bench matmul
 Each figure is the fastest of 15 to 60 samples, the versions taking turns. No
 benchmark crate is used.
 
-Measured 2026-12-25, the matrix products at 02:04 EST and the rest at 10:31
-EST, with rustc 1.100.1, release profile, on an
-8-thread Intel Xeon virtual machine that was also running other builds (load
-average 2 to 5.5). Expect other numbers on other machines, a few
+Measured with rustc 1.100.1, release profile, on an 8-thread Intel Xeon
+virtual machine that was also running other work: the matrix products on
+2026-12-25 at 02:04 EST, the rest on 2026-12-26 at 03:31 EST (load average 2
+to 5.5). Expect other numbers on other machines, a few
 nanoseconds of movement in the smallest rows, and about 10% in the largest.
 
 ## Reductions, scans and elementwise expressions
@@ -26,32 +26,32 @@ its results, bit for bit, were checked once against a build of 27fdea6 itself.
 
 | work | size | 27fdea6 | now | hand loop | 27fdea6 ÷ now |
 |---|---|---|---|---|---|
-| `+#((x - y) * x + y)` | 4×4 | 53.3 ns | 39.5 ns | 22.8 ns | 1.35× |
-| `+#.((x - y) * x + y)` | 4×4 | 51.2 ns | 23.8 ns | 23.4 ns | 2.15× |
-| `+#:((x - y) * x + y)` | 4×4 | 54.2 ns | 26.5 ns | 21.9 ns | 2.05× |
-| `(x - y) * x + y` | 4×4 | 38.5 ns | 22.7 ns | 13.1 ns | 1.70× |
-| `>#x - <#x` | 4×4 | 33.0 ns | 32.6 ns | 44.4 ns | 1.01× |
-| `+#((x - y) * x + y)` | 100×10 | 1.20 µs | 1.11 µs | 334.3 ns | 1.08× |
-| `+#.((x - y) * x + y)` | 100×10 | 715.2 ns | 476.3 ns | 537.7 ns | 1.50× |
-| `+#:((x - y) * x + y)` | 100×10 | 1.35 µs | 614.8 ns | 492.1 ns | 2.19× |
-| `(x - y) * x + y` | 100×10 | 569.7 ns | 277.5 ns | 246.0 ns | 2.05× |
-| `>#x - <#x` | 100×10 | 1.36 µs | 1.24 µs | 593.5 ns | 1.09× |
-| `+#((x - y) * x + y)` | 1000×100 | 688.35 µs | 54.97 µs | 34.61 µs | 12.52× |
-| `+#.((x - y) * x + y)` | 1000×100 | 679.91 µs | 62.15 µs | 54.13 µs | 10.94× |
-| `+#:((x - y) * x + y)` | 1000×100 | 634.32 µs | 74.23 µs | 65.32 µs | 8.55× |
-| `(x - y) * x + y` | 1000×100 | 641.11 µs | 70.00 µs | 53.12 µs | 9.16× |
-| `>#x - <#x` | 1000×100 | 45.88 µs | 39.75 µs | 51.06 µs | 1.15× |
-| `+#((x - y) * x + y)` | 100000×20 | 15.74 ms | 1.51 ms | 1.00 ms | 10.45× |
-| `+#.((x - y) * x + y)` | 100000×20 | 15.29 ms | 1.12 ms | 1.14 ms | 13.69× |
-| `+#:((x - y) * x + y)` | 100000×20 | 13.55 ms | 2.26 ms | 2.25 ms | 6.00× |
-| `(x - y) * x + y` | 100000×20 | 12.20 ms | 4.71 ms | 1.63 ms | 2.59× |
-| `>#x - <#x` | 100000×20 | 1.46 ms | 1.46 ms | 1.65 ms | 1.00× |
+| `+#((x - y) * x + y)` | 4×4 | 49.8 ns | 22.9 ns | 21.7 ns | 2.18× |
+| `+#.((x - y) * x + y)` | 4×4 | 51.3 ns | 23.8 ns | 23.4 ns | 2.16× |
+| `+#:((x - y) * x + y)` | 4×4 | 51.6 ns | 26.5 ns | 21.9 ns | 1.95× |
+| `(x - y) * x + y` | 4×4 | 41.1 ns | 22.7 ns | 13.4 ns | 1.81× |
+| `>#x - <#x` | 4×4 | 33.8 ns | 33.5 ns | 44.0 ns | 1.01× |
+| `+#((x - y) * x + y)` | 100×10 | 1.24 µs | 546.9 ns | 344.8 ns | 2.27× |
+| `+#.((x - y) * x + y)` | 100×10 | 726.5 ns | 473.5 ns | 537.2 ns | 1.53× |
+| `+#:((x - y) * x + y)` | 100×10 | 1.35 µs | 614.1 ns | 492.2 ns | 2.20× |
+| `(x - y) * x + y` | 100×10 | 560.8 ns | 278.1 ns | 238.9 ns | 2.02× |
+| `>#x - <#x` | 100×10 | 1.14 µs | 1.16 µs | 593.2 ns | 0.98× |
+| `+#((x - y) * x + y)` | 1000×100 | 737.57 µs | 37.77 µs | 32.70 µs | 19.53× |
+| `+#.((x - y) * x + y)` | 1000×100 | 725.73 µs | 62.14 µs | 53.64 µs | 11.68× |
+| `+#:((x - y) * x + y)` | 1000×100 | 668.59 µs | 72.70 µs | 63.46 µs | 9.20× |
+| `(x - y) * x + y` | 1000×100 | 687.86 µs | 70.08 µs | 50.71 µs | 9.82× |
+| `>#x - <#x` | 1000×100 | 45.88 µs | 39.75 µs | 50.72 µs | 1.15× |
+| `+#((x - y) * x + y)` | 100000×20 | 20.47 ms | 1.27 ms | 1.13 ms | 16.08× |
+| `+#.((x - y) * x + y)` | 100000×20 | 17.09 ms | 1.18 ms | 1.20 ms | 14.45× |
+| `+#:((x - y) * x + y)` | 100000×20 | 16.70 ms | 2.36 ms | 2.34 ms | 7.07× |
+| `(x - y) * x + y` | 100000×20 | 15.13 ms | 5.75 ms | 1.70 ms | 2.63× |
+| `>#x - <#x` | 100000×20 | 1.58 ms | 1.59 ms | 1.65 ms | 1.00× |
 
 * A reduction or scan of a bracket now runs as [one loop](DESIGN.md), so at
-  1000×100 and above it is 6 to 14 times faster and at or near the hand-written
-  loop for rows and scans, and within about 1.6 times down columns.
-* **Small arrays gain little.** At 100×10 the column sum is barely faster than
-  before (1.1×) and about three times the hand loop.
+  1000×100 and above it is 7 to 20 times faster and close to the hand-written
+  loop.
+* **Small column sums still trail the hand loop.** At 100×10 the column sum is
+  2.3 times faster than before, and takes 1.6 times as long as the hand loop.
 * **`>#x - <#x` did not change.** It is two reductions of a plain name, with
   nothing to fuse.
 * **`(x - y) * x + y` alone is one loop too.** The 100000×20 row understates
@@ -64,21 +64,67 @@ owned, and both ways write the result over it.
 
 | whole expression | size | operators | ag! | operators ÷ ag! |
 |---|---|---|---|---|
-| `(&x - &y) * &x + &y` | 4×4 | 30.6 ns | 22.8 ns | 1.34× |
-| `(x - &y) * &y + &y` | 4×4 | 36.0 ns | 42.8 ns | 0.84× |
-| `x * 2.0 + 1.0` | 4×4 | 27.0 ns | 28.1 ns | 0.96× |
-| `(&x - &y) * &x + &y` | 100×10 | 542.1 ns | 276.8 ns | 1.96× |
-| `(x - &y) * &y + &y` | 100×10 | 619.6 ns | 412.6 ns | 1.50× |
-| `x * 2.0 + 1.0` | 100×10 | 389.5 ns | 288.7 ns | 1.35× |
-| `(&x - &y) * &x + &y` | 1000×100 | 170.73 µs | 53.67 µs | 3.18× |
-| `(x - &y) * &y + &y` | 1000×100 | 88.33 µs | 46.81 µs | 1.89× |
-| `x * 2.0 + 1.0` | 1000×100 | 44.55 µs | 27.58 µs | 1.62× |
-| `(&x - &y) * &x + &y` | 100000×20 | 10.95 ms | 1.66 ms | 6.61× |
-| `(x - &y) * &y + &y` | 100000×20 | 3.40 ms | 1.10 ms | 3.08× |
-| `x * 2.0 + 1.0` | 100000×20 | 1.15 ms | 615.14 µs | 1.87× |
+| `(&x - &y) * &x + &y` | 4×4 | 32.1 ns | 23.0 ns | 1.39× |
+| `(x - &y) * &y + &y` | 4×4 | 36.9 ns | 43.3 ns | 0.85× |
+| `x * 2.0 + 1.0` | 4×4 | 27.0 ns | 28.5 ns | 0.95× |
+| `(&x - &y) * &x + &y` | 100×10 | 541.0 ns | 278.6 ns | 1.94× |
+| `(x - &y) * &y + &y` | 100×10 | 609.7 ns | 406.4 ns | 1.50× |
+| `x * 2.0 + 1.0` | 100×10 | 391.9 ns | 283.0 ns | 1.38× |
+| `(&x - &y) * &x + &y` | 1000×100 | 164.13 µs | 53.28 µs | 3.08× |
+| `(x - &y) * &y + &y` | 1000×100 | 86.87 µs | 46.62 µs | 1.86× |
+| `x * 2.0 + 1.0` | 1000×100 | 44.18 µs | 27.42 µs | 1.61× |
+| `(&x - &y) * &x + &y` | 100000×20 | 11.44 ms | 1.57 ms | 7.29× |
+| `(x - &y) * &y + &y` | 100000×20 | 3.22 ms | 1.07 ms | 3.02× |
+| `x * 2.0 + 1.0` | 100000×20 | 1.20 ms | 610.73 µs | 1.96× |
 
 * **At 4×4 an owned operand gains nothing** and can lose a few nanoseconds:
   the operators already made no array, and there is little arithmetic to save.
+
+"Methods" is the same expression without `ag!`. The bracket is filled in one
+loop; the transpose or the product after it is the same work both ways, so the
+gain is smaller where that work is most of the time. `z` has two columns.
+Measured on 2026-12-26 at 21:28 EST (load average 0.5 to 0.9).
+
+| bracket in a longer expression | size | methods | ag! | methods ÷ ag! |
+|---|---|---|---|---|
+| `~((&x - &y) * &x + &y)` | 4×4 | 43.9 ns | 30.3 ns | 1.45× |
+| `((&x - &y) * &x + &y) @ z` | 4×4 | 54.1 ns | 39.5 ns | 1.37× |
+| `~((&x - &y) * &x + &y)` | 100×10 | 1.50 µs | 1.35 µs | 1.11× |
+| `((&x - &y) * &x + &y) @ z` | 100×10 | 1.22 µs | 973.3 ns | 1.26× |
+| `~((&x - &y) * &x + &y)` | 1000×100 | 350.28 µs | 228.21 µs | 1.53× |
+| `((&x - &y) * &x + &y) @ z` | 1000×100 | 247.10 µs | 119.26 µs | 2.07× |
+| `~((&x - &y) * &x + &y)` | 100000×20 | 26.18 ms | 19.05 ms | 1.37× |
+| `((&x - &y) * &x + &y) @ z` | 100000×20 | 14.54 ms | 3.20 ms | 4.55× |
+
+## Transpose
+
+`~x` (`Array::transpose`) on its own, next to a copy of the same array, which
+is the least a transpose can cost. "Before" is this branch's base
+(`bot/arrayglyph/fuse-inner-brackets`, 22a1b9f), which transposes one element
+at a time in output order; "after" moves the elements in 32×32 blocks, and
+keeps the old loop for arrays of 64 elements or fewer. Each figure is from the
+first of three runs of `cargo bench --bench versions`; the other two runs were
+within about 10%.
+
+Measured on 2026-12-27 at 15:29 EST (load average about 1.1).
+
+| transpose | size | copy | before | after | before ÷ after |
+|---|---|---|---|---|---|
+| `~x` | 4×4 | 14.1 ns | 20.0 ns | 20.0 ns | 1.00× |
+| `~x` | 100×10 | 75.5 ns | 950.0 ns | 573.3 ns | 1.66× |
+| `~x` | 1000×100 | 21.78 µs | 160.11 µs | 64.25 µs | 2.49× |
+| `~x` | 100000×20 | 1.10 ms | 7.91 ms | 1.75 ms | 4.52× |
+| `~x` | 20×100000 | 1.15 ms | 2.73 ms | 1.67 ms | 1.63× |
+| `~x` | 2000×2000 | 2.20 ms | 12.60 ms | 5.74 ms | 2.20× |
+
+The same runs, for `~(...)`, where the transpose comes after a bracket:
+
+| bracket in a longer expression | size | before (ag!) | after (ag!) |
+|---|---|---|---|
+| `~((&x - &y) * &x + &y)` | 4×4 | 29.8 ns | 29.9 ns |
+| `~((&x - &y) * &x + &y)` | 100×10 | 1.24 µs | 840.8 ns |
+| `~((&x - &y) * &x + &y)` | 1000×100 | 223.86 µs | 132.94 µs |
+| `~((&x - &y) * &x + &y)` | 100000×20 | 19.00 ms | 10.85 ms |
 
 ## Matrix product
 

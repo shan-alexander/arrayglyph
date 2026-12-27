@@ -8,7 +8,7 @@ use arrayglyph::op::{Div, Sub as SubOp};
 use arrayglyph::{Array, ag};
 
 /// An element that writes down what was done to it, in order.
-#[derive(Debug, Clone, PartialEq, PartialOrd)]
+#[derive(Debug, Default, Clone, PartialEq, PartialOrd)]
 struct Term(String);
 
 thread_local! {
@@ -94,6 +94,13 @@ fn every_reduction_and_scan_does_the_same_operations() {
     same_operations::<3, 5>();
     same_operations::<5, 2>();
     same_operations::<4, 4>();
+}
+
+#[test]
+fn rows_without_columns_reduce_to_an_empty_row() {
+    let (x, y) = (Array::<f64, 3, 0>::default(), Array::<f64, 3, 0>::default());
+    let sums: Array<f64, 1, 0> = ag!(+#((&x - &y) * 2.0));
+    assert_eq!(sums, (&(&x - &y) * 2.0).sum::<0>());
 }
 
 /// SplitMix64, as in `tests/laws.rs`.
@@ -349,6 +356,92 @@ fn whole_expressions_match_the_methods() {
     whole_expressions::<3, 7>();
     whole_expressions::<16, 3>();
     whole_expressions::<9, 17>();
+}
+
+/// A bracket inside a longer expression is one loop, whatever stands beside it.
+#[test]
+fn a_bracket_in_a_longer_expression_is_one_loop() {
+    let (x, y) = (terms::<1, 3>("x"), terms::<1, 3>("y"));
+    let z = terms::<3, 1>("z");
+    let methods = &(&(&x - &y) * &x) + &y;
+    assert_eq!(log_of(|| ag!(~((&x - &y) * &x + &y))), "-*+-*+-*+");
+    assert_eq!(ag!(~((&x - &y) * &x + &y)), methods.transpose());
+    // On either side of `@`: the bracket first, then the product.
+    assert_eq!(log_of(|| ag!(((&x - &y) * &x) @ z)), "-*-*-**+*+*+");
+    assert_eq!(ag!(((&x - &y) * &x + &y) @ z), methods.matmul(&z));
+    assert_eq!(ag!(z @ ((&x - &y) * &x + &y)), z.matmul(&methods));
+    // Before a call, and under a reduction that has to wait for it.
+    assert_eq!(ag!(((&x - &y) * &x + &y).transpose()), methods.transpose());
+    assert_eq!(
+        ag!(+#((&x - &y) * &x + &y).transpose()),
+        methods.transpose().sum::<0>()
+    );
+    // As an argument, a tuple item and next to another symbol.
+    assert_eq!(ag!(z.matmul(&((&x - &y) * &x + &y))), z.matmul(&methods));
+    assert_eq!(ag!((((&x - &y) * &x + &y), 1)), (methods.clone(), 1));
+}
+
+fn inner_brackets<const R: usize, const C: usize>() {
+    for seed in 0..100 {
+        let mut rng = Rng(seed);
+        let (x, y) = (rng.floats::<R, C>(), rng.floats::<R, C>());
+        let z = rng.floats::<C, 4>();
+        let case = format!("seed {seed} {R}x{C}");
+        let e = &(&(&x - &y) * &x) + &y;
+        same_bits(ag!(~((&x - &y) * &x + &y)), e.transpose(), &case);
+        same_bits(ag!(((&x - &y) * &x + &y) @ z), e.matmul(&z), &case);
+        same_bits(
+            ag!(~z @ ~(-&x * 2.0 - &y)),
+            {
+                let left = &(-&x * 2.0) - &y;
+                z.transpose().matmul(&left.transpose())
+            },
+            &case,
+        );
+        // An owned operand is moved into the bracket, as it always was.
+        let a = x.clone();
+        same_bits(ag!(((a - &y) * &x + &y) @ z), e.matmul(&z), &case);
+        // Beside a call the bracket is an array and the rest is as before.
+        same_bits(
+            ag!((&x * &y - &x) / x.clone().map({ |v| v + 1.0 })),
+            &(&(&x * &y) - &x) / &x.clone().map(|v| v + 1.0),
+            &case,
+        );
+    }
+}
+
+#[test]
+fn inner_brackets_match_the_methods() {
+    inner_brackets::<2, 2>();
+    inner_brackets::<1, 5>();
+    inner_brackets::<16, 3>();
+    inner_brackets::<9, 17>();
+}
+
+/// The brackets that are not arrays keep their value and type.
+#[test]
+fn inner_brackets_of_plain_values_stay_plain() {
+    let x = Array::from_rows([[1, 2], [3, 4]]);
+    let (r, k) = (1_usize, 2_i32);
+    assert_eq!(ag!((k * 3 - 1).pow(2)), 25);
+    assert_eq!(ag!(x[((r * 2 - 1), (r + 1 - 2))]), 3);
+    assert_eq!(ag!(~x * (k * 2 + 1)), &x.transpose() * 5);
+}
+
+/// Each bracket is read on its own, so 40 of them stay within Rust's default
+/// limit of 128 macro steps. It used to stop at 10.
+#[test]
+fn many_brackets_fit_the_default_recursion_limit() {
+    let (a, b) = (2_i64, 3);
+    #[rustfmt::skip]
+    let sum = ag!(
+        (a * b) + (a * b) + (a * b) + (a * b) + (a * b) + (a * b) + (a * b) + (a * b)
+        + (a * b) + (a * b) + (a * b) + (a * b) + (a * b) + (a * b) + (a * b) + (a * b)
+        + (a * b) + (a * b) + (a * b) + (a * b) + (a * b) + (a * b) + (a * b) + (a * b)
+        + (a * b) + (a * b) + (a * b) + (a * b) + (a * b) + (a * b) + (a * b) + (a * b)
+        + (a * b) + (a * b) + (a * b) + (a * b) + (a * b) + (a * b) + (a * b) + (a * b)
+    );
+    assert_eq!(sum, 240);
 }
 
 /// No new array is made when the leftmost operand is owned.
