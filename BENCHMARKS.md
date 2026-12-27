@@ -80,6 +80,52 @@ owned, and both ways write the result over it.
 * **At 4×4 an owned operand gains nothing** and can lose a few nanoseconds:
   the operators already made no array, and there is little arithmetic to save.
 
+"Methods" is the same expression without `ag!`. The bracket is filled in one
+loop; the transpose or the product after it is the same work both ways, so the
+gain is smaller where that work is most of the time. `z` has two columns.
+Measured on 2026-12-26 at 21:28 EST (load average 0.5 to 0.9).
+
+| bracket in a longer expression | size | methods | ag! | methods ÷ ag! |
+|---|---|---|---|---|
+| `~((&x - &y) * &x + &y)` | 4×4 | 43.9 ns | 30.3 ns | 1.45× |
+| `((&x - &y) * &x + &y) @ z` | 4×4 | 54.1 ns | 39.5 ns | 1.37× |
+| `~((&x - &y) * &x + &y)` | 100×10 | 1.50 µs | 1.35 µs | 1.11× |
+| `((&x - &y) * &x + &y) @ z` | 100×10 | 1.22 µs | 973.3 ns | 1.26× |
+| `~((&x - &y) * &x + &y)` | 1000×100 | 350.28 µs | 228.21 µs | 1.53× |
+| `((&x - &y) * &x + &y) @ z` | 1000×100 | 247.10 µs | 119.26 µs | 2.07× |
+| `~((&x - &y) * &x + &y)` | 100000×20 | 26.18 ms | 19.05 ms | 1.37× |
+| `((&x - &y) * &x + &y) @ z` | 100000×20 | 14.54 ms | 3.20 ms | 4.55× |
+
+## Transpose
+
+`~x` (`Array::transpose`) on its own, next to a copy of the same array, which
+is the least a transpose can cost. "Before" is this branch's base
+(`bot/arrayglyph/fuse-inner-brackets`, 22a1b9f), which transposes one element
+at a time in output order; "after" moves the elements in 32×32 blocks, and
+keeps the old loop for arrays of 64 elements or fewer. Each figure is from the
+first of three runs of `cargo bench --bench versions`; the other two runs were
+within about 10%.
+
+Measured on 2026-12-27 at 15:29 EST (load average about 1.1).
+
+| transpose | size | copy | before | after | before ÷ after |
+|---|---|---|---|---|---|
+| `~x` | 4×4 | 14.1 ns | 20.0 ns | 20.0 ns | 1.00× |
+| `~x` | 100×10 | 75.5 ns | 950.0 ns | 573.3 ns | 1.66× |
+| `~x` | 1000×100 | 21.78 µs | 160.11 µs | 64.25 µs | 2.49× |
+| `~x` | 100000×20 | 1.10 ms | 7.91 ms | 1.75 ms | 4.52× |
+| `~x` | 20×100000 | 1.15 ms | 2.73 ms | 1.67 ms | 1.63× |
+| `~x` | 2000×2000 | 2.20 ms | 12.60 ms | 5.74 ms | 2.20× |
+
+The same runs, for `~(...)`, where the transpose comes after a bracket:
+
+| bracket in a longer expression | size | before (ag!) | after (ag!) |
+|---|---|---|---|
+| `~((&x - &y) * &x + &y)` | 4×4 | 29.8 ns | 29.9 ns |
+| `~((&x - &y) * &x + &y)` | 100×10 | 1.24 µs | 840.8 ns |
+| `~((&x - &y) * &x + &y)` | 1000×100 | 223.86 µs | 132.94 µs |
+| `~((&x - &y) * &x + &y)` | 100000×20 | 19.00 ms | 10.85 ms |
+
 ## Matrix product
 
 `matmul` used to compute one dot product per element of the result, which
