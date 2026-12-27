@@ -423,7 +423,8 @@ in the README and in the macro's documentation. The choices behind it:
 * **`macro_rules!` only**, a token muncher that writes flat Rust tokens and
   lets Rust apply its own precedence. It costs about two steps of the
   recursion limit per operand, which is why very long expressions need a
-  `let` (sizes are in the macro's documentation).
+  `let` (sizes are in the macro's documentation). A bracket is read by a
+  macro call of its own and costs the expression around it one operand.
 * **Unknown syntax is an error that lists the symbols.** `{ … }` is the way
   through for other Rust.
 
@@ -431,7 +432,10 @@ in the README and in the macro's documentation. The choices behind it:
 wraps each operand of the bracket in a lazy leaf, so Rust's own operators
 build a tree that the reduction walks a row at a time. Values, fold order and
 evaluation order are those of the method calls; only the intermediate arrays
-go. Only brackets of names, fields, paths and literals are fused, because
+go. A whole `ag!` call that is such an expression, with two operators or more,
+is filled by one loop too; it writes over an owned leftmost operand, as the
+operators do. So is such a bracket anywhere else, as in `~((x - y) * x)`.
+Only brackets of names, fields, paths and literals are fused, because
 nothing there has a side effect to reorder, and only short ones: the macro has
 to scan a bracket before it knows, and that scan costs recursion steps. Every
 other symbol is still one method call with its own result. The macro's
@@ -576,7 +580,7 @@ broadcasting, forks and `≢`, argmax, comparisons, labelled results).
 
 * **More fusion in `ag!`**: outside reductions, and through `~` and calls.
   Short bracketed expressions under a reduction or scan already run as one
-  loop (§8.1).
+  loop, and so do short whole expressions (§8.1).
 * **Outer and inner product macros.** `outer!(*, a, b)` (`a ∘.× b`) and a
   general `inner!(+, *, a, b)` (`a +.× b` with any pair of functions; today
   only `+.×` / `matmul` exists).
