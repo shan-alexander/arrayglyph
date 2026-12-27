@@ -315,6 +315,19 @@ fn inside<const R: usize, const C: usize>() {
     row("((&x - &y) * &x + &y) @ z", methods, fused);
 }
 
+/// `~x` on its own, against a copy of the same array, which is the least a
+/// transpose can cost.
+fn transposed<const R: usize, const C: usize>() {
+    let x = Array::<f64, R, C>::from_fn(|r, c| ((r * 31 + c * 17) % 97) as f64 * 0.1);
+    let calls = (1_000_000 / (R * C + 50)).max(1) as u32;
+    let (mut copy, mut t) = (f64::MAX, f64::MAX);
+    for _ in 0..40 {
+        copy = copy.min(sample(calls, &mut || black_box(&x).clone()));
+        t = t.min(sample(calls, &mut || black_box(&x).transpose()));
+    }
+    println!("| `~x` | {R}×{C} | {} | {} |", time(copy), time(t));
+}
+
 fn main() {
     println!("| work | size | 27fdea6 | now | hand loop | 27fdea6 ÷ now |");
     println!("|---|---|---|---|---|---|");
@@ -339,4 +352,13 @@ fn main() {
     inside::<100, 10>();
     inside::<1000, 100>();
     inside::<100_000, 20>();
+
+    println!("\n| transpose | size | copy | transpose |");
+    println!("|---|---|---|---|");
+    transposed::<4, 4>();
+    transposed::<100, 10>();
+    transposed::<1000, 100>();
+    transposed::<100_000, 20>();
+    transposed::<20, 100_000>();
+    transposed::<2000, 2000>();
 }

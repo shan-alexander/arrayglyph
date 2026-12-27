@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+* `Array::transpose` (`~x`) moves the elements in 32×32 blocks, so that the
+  reads stay in cache. It took about 40% of the time at 1000×100 and
+  2000×2000, and about a quarter at 100000×20. Arrays of 64 elements or
+  fewer keep the old loop. The result is the same.
 * `ag!((x - y) * x + y)`: a short elementwise expression that is the whole
   `ag!` call now runs as one loop with at most one new array, not one loop
   per operator.
