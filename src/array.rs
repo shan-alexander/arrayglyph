@@ -425,7 +425,34 @@ impl<T, const ROWS: usize, const COLS: usize> Array<T, ROWS, COLS> {
     where
         T: Clone,
     {
-        Array::from_fn(|r, c| self.data[c * COLS + r].clone())
+        // Elements are moved in blocks of BLOCK×BLOCK, so that the reads of
+        // one block stay in cache while its columns are written out. Each
+        // block writes a run of one output row at a time.
+        const BLOCK: usize = 32;
+        let src = &self.data;
+        if ROWS * COLS <= 64 {
+            return Array::from_fn(|r, c| src[c * COLS + r].clone());
+        }
+        // More than 64 elements, so there is a first one.
+        let first = &src[0];
+        let mut data = vec![first.clone(); ROWS * COLS];
+        let mut c0 = 0;
+        while c0 < COLS {
+            let c1 = (c0 + BLOCK).min(COLS);
+            let mut r0 = 0;
+            while r0 < ROWS {
+                let r1 = (r0 + BLOCK).min(ROWS);
+                for c in c0..c1 {
+                    // Output row `c`, columns `r0..r1`.
+                    for (k, d) in data[c * ROWS + r0..c * ROWS + r1].iter_mut().enumerate() {
+                        *d = src[(r0 + k) * COLS + c].clone();
+                    }
+                }
+                r0 += BLOCK;
+            }
+            c0 += BLOCK;
+        }
+        Array { data }
     }
 
     /// `R2 C2⍴x`: reinterprets the data with a new shape. The element count
@@ -1467,5 +1494,44 @@ impl<T: fmt::Display, const ROWS: usize, const COLS: usize> fmt::Display for Arr
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod transpose_tests {
+    use crate::Array;
+
+    fn check<const R: usize, const C: usize>() {
+        let a = Array::<usize, R, C>::from_fn(|r, c| r * 1000 + c);
+        let t = a.transpose();
+        for r in 0..R {
+            for c in 0..C {
+                assert_eq!(t.row(c)[r], r * 1000 + c, "{R}x{C} at {r},{c}");
+            }
+        }
+        assert_eq!(t.transpose(), a);
+    }
+
+    #[test]
+    fn transpose_matches_the_definition_for_blocks_and_edges() {
+        check::<0, 5>();
+        check::<5, 0>();
+        check::<1, 100>();
+        check::<100, 1>();
+        check::<8, 8>();
+        check::<9, 7>();
+        check::<31, 33>();
+        check::<32, 32>();
+        check::<33, 65>();
+        check::<70, 3>();
+        check::<3, 70>();
+    }
+
+    #[test]
+    fn transpose_clones_elements_that_are_not_copy() {
+        let a = Array::<String, 40, 35>::from_fn(|r, c| format!("{r}/{c}"));
+        let t = a.transpose();
+        assert_eq!(t.row(34)[39], "39/34");
+        assert_eq!(t.transpose(), a);
     }
 }
