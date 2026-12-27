@@ -475,7 +475,9 @@ converts between glyph text, verbose Rust and the `ag!` symbols.
   desugarer emits in either style (method chains `.zip_with(&_, Op)`,
   `.sum::<k>()` and the other named methods (the axis is required),
   `.reduce_axis::<k>(Op)`, `.scan_axis::<k>(Op)`,
-  `.matmul(&_)`, `.reshape::<r, c>()`, `.transpose()`, `.shape()`, plus
+  `.matmul(&_)`, `.reshape::<r, c>()`, `.transpose()`, `.shape()`, and
+  `.clone()`, which is dropped (the emitter writes it before a reshape of a
+  variable that occurs again, because `reshape` takes its array by value), plus
   `Array::vector([..])`, `Array::splat(n)`, `iota::<n>()`, identifiers,
   parentheses, `reduce!(op[k], x)` / `scan!(op[k], x)` macro calls, and
   `train![…].call(&x)`), plus the older spellings (`.reduce(Op)`,

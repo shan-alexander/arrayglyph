@@ -11,8 +11,8 @@
 //! | `Postfix` | `x`, `3`, `x.f(…)`, `f::<n>()`, `( … )` | — |
 
 use super::rust::{self, Parser, Tok};
+use super::uses::Uses;
 use super::{Expr, ExprKind, Func, LineIndex, ParseError, Span, Style};
-use std::collections::HashMap;
 
 /// How tightly a form binds, loosest first. This is Rust's own order; unlike
 /// glyph text there is no level for max and min, which are method calls here.
@@ -63,30 +63,8 @@ fn from_symbol(p: &str) -> Option<Func> {
     }
 }
 
-/// How often each variable occurs, to know which operands must be borrowed.
-type Uses<'a> = HashMap<&'a str, usize>;
-
-fn count<'a>(e: &'a Expr, uses: &mut Uses<'a>) {
-    match &e.kind {
-        ExprKind::Ident(s) => *uses.entry(s).or_default() += 1,
-        ExprKind::Scalar(_) | ExprKind::Strand(_) | ExprKind::Iota(_) => {}
-        ExprKind::Shape(x)
-        | ExprKind::Transpose(x)
-        | ExprKind::Reshape(_, x)
-        | ExprKind::Reduce(_, _, x)
-        | ExprKind::Scan(_, _, x)
-        | ExprKind::Apply(_, x) => count(x, uses),
-        ExprKind::Dyadic(_, a, b) | ExprKind::MatMul(a, b) => {
-            count(a, uses);
-            count(b, uses);
-        }
-    }
-}
-
 pub(super) fn print(e: &Expr) -> String {
-    let mut uses = Uses::new();
-    count(e, &mut uses);
-    show(e, &uses)
+    show(e, &Uses::of(e))
 }
 
 /// Prints `e`, parenthesised if it binds looser than `min`.
@@ -99,7 +77,7 @@ fn at(e: &Expr, min: Prec, uses: &Uses<'_>) -> String {
 /// occurs again elsewhere is borrowed.
 fn operand(e: &Expr, min: Prec, uses: &Uses<'_>) -> String {
     match &e.kind {
-        ExprKind::Ident(s) if uses.get(s.as_str()).is_some_and(|&n| n > 1) => format!("&{s}"),
+        ExprKind::Ident(s) if uses.repeats(e) => format!("&{s}"),
         _ => at(e, min, uses),
     }
 }
@@ -114,9 +92,7 @@ fn show(e: &Expr, uses: &Uses<'_>) -> String {
             rust::print(e, Style::Method)
         }
         ExprKind::Shape(x) => format!("{}.shape()", postfix(x)),
-        ExprKind::Reshape(dims, x) => {
-            format!("{}.reshape::<{}>()", postfix(x), rust::dims(dims))
-        }
+        ExprKind::Reshape(dims, x) => rust::reshape(&postfix(x), dims, uses.repeats(x)),
         ExprKind::Transpose(x) => format!("~{}", prefix(x)),
         ExprKind::Reduce(f, k, x) => format!("{}#{}{}", symbol(*f), axis(*k), prefix(x)),
         ExprKind::Scan(f, k, x) => format!("{}#:{}{}", symbol(*f), axis(*k), prefix(x)),
