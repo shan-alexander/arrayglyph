@@ -88,7 +88,8 @@ Rules that follow from the decisions:
 * **Printer default is method style** (`glyph_to_rust`); macro style via
   `glyph_to_rust_with(src, Style::Macro)` or `arrayglyph-fmt --style macro`;
   `--style both` prints glyph, method and macro lines (this answers §6
-  Q5). The printer does not yet cover `ag!` symbols.
+  Q5). `--to-symbols` and `--from symbols` write and read
+  `ag!` symbols.
 * **Operator tokens** in the implemented macros are `+ - * / max min`. The
   word aliases (`add`, `mul`, …) below are still only a sketch.
 

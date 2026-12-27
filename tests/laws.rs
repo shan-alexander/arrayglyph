@@ -4,7 +4,10 @@
 //! happens again on the next run.
 
 use arrayglyph::op::{Div, Sub};
-use arrayglyph::printer::{Style, glyph_to_rust, glyph_to_rust_with, rust_to_glyph};
+use arrayglyph::printer::{
+    Expr, Style, glyph_to_rust, glyph_to_rust_with, glyph_to_symbols, rust_to_glyph,
+    symbols_to_glyph,
+};
 use arrayglyph::{Array, ag};
 
 /// Cases per law and shape.
@@ -183,6 +186,24 @@ fn glyph(rng: &mut Rng, depth: u32) -> String {
         6 => format!("2 3⍴ {inner}"),
         7 => format!("({func}{along} ∘ ⍉) {inner}"),
         _ => format!("{func}{along} ({inner} {func} {})", glyph(rng, depth - 1)),
+    }
+}
+
+#[test]
+fn glyph_text_round_trips_through_the_symbols() {
+    for seed in 0..5_000 {
+        let mut rng = Rng(seed);
+        let depth = 1 + rng.below(4) as u32;
+        let source = glyph(&mut rng, depth);
+        let case = format!("seed {seed}: {source}");
+        let tree = Expr::parse_glyph(&source).expect(&case);
+        let symbols = glyph_to_symbols(&source).expect(&case);
+        let back = symbols_to_glyph(&symbols).unwrap_or_else(|e| panic!("{case}: {symbols}: {e}"));
+        assert_eq!(back, tree.to_glyph(), "{case} -> {symbols}");
+        // The method calls inside the notation are the canonical ones, so the
+        // same text comes back from the Rust side.
+        let from_rust = Expr::parse_rust(&tree.to_rust()).expect(&case);
+        assert_eq!(from_rust.to_symbols(), symbols, "{case}");
     }
 }
 
