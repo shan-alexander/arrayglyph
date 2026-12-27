@@ -80,6 +80,22 @@ owned, and both ways write the result over it.
 * **At 4×4 an owned operand gains nothing** and can lose a few nanoseconds:
   the operators already made no array, and there is little arithmetic to save.
 
+"Methods" is the same expression without `ag!`. The bracket is filled in one
+loop; the transpose or the product after it is the same work both ways, so the
+gain is smaller where that work is most of the time. `z` has two columns.
+Measured on 2026-12-26 at 21:28 EST (load average 0.5 to 0.9).
+
+| bracket in a longer expression | size | methods | ag! | methods ÷ ag! |
+|---|---|---|---|---|
+| `~((&x - &y) * &x + &y)` | 4×4 | 43.9 ns | 30.3 ns | 1.45× |
+| `((&x - &y) * &x + &y) @ z` | 4×4 | 54.1 ns | 39.5 ns | 1.37× |
+| `~((&x - &y) * &x + &y)` | 100×10 | 1.50 µs | 1.35 µs | 1.11× |
+| `((&x - &y) * &x + &y) @ z` | 100×10 | 1.22 µs | 973.3 ns | 1.26× |
+| `~((&x - &y) * &x + &y)` | 1000×100 | 350.28 µs | 228.21 µs | 1.53× |
+| `((&x - &y) * &x + &y) @ z` | 1000×100 | 247.10 µs | 119.26 µs | 2.07× |
+| `~((&x - &y) * &x + &y)` | 100000×20 | 26.18 ms | 19.05 ms | 1.37× |
+| `((&x - &y) * &x + &y) @ z` | 100000×20 | 14.54 ms | 3.20 ms | 4.55× |
+
 ## Matrix product
 
 `matmul` used to compute one dot product per element of the result, which

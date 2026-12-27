@@ -266,6 +266,55 @@ fn whole<const R: usize, const C: usize>() {
     );
 }
 
+/// A bracket inside a longer expression, against the same operators and
+/// methods written without `ag!`.
+fn inside<const R: usize, const C: usize>() {
+    let x = Array::<f64, R, C>::from_fn(|r, c| ((r * 31 + c * 17) % 97) as f64 * 0.1);
+    let y = Array::<f64, R, C>::from_fn(|r, c| ((r * 13 + c * 29) % 89) as f64 * 0.3);
+    let z = Array::<f64, C, 2>::from_fn(|r, c| (r + c) as f64 * 0.7);
+    let calls = (1_000_000 / (R * C + 50)).max(1) as u32;
+    let row = |name: &str, methods: f64, fused: f64| {
+        println!(
+            "| `{name}` | {R}×{C} | {} | {} | {:.2}× |",
+            time(methods),
+            time(fused),
+            methods / fused
+        );
+    };
+
+    let (mut methods, mut fused) = (f64::MAX, f64::MAX);
+    assert!(ag!(~((&x - &y) * &x + &y)) == (&(&(&x - &y) * &x) + &y).transpose());
+    for _ in 0..40 {
+        methods = methods.min(sample(calls, &mut || {
+            let (x, y) = (black_box(&x), black_box(&y));
+            (&(x - y) * x + y).transpose()
+        }));
+    }
+    for _ in 0..40 {
+        fused = fused.min(sample(calls, &mut || {
+            let (x, y) = (black_box(&x), black_box(&y));
+            ag!(~((x - y) * x + y))
+        }));
+    }
+    row("~((&x - &y) * &x + &y)", methods, fused);
+
+    let (mut methods, mut fused) = (f64::MAX, f64::MAX);
+    assert!(ag!(((&x - &y) * &x + &y) @ z) == (&(&(&x - &y) * &x) + &y).matmul(&z));
+    for _ in 0..40 {
+        methods = methods.min(sample(calls, &mut || {
+            let (x, y) = (black_box(&x), black_box(&y));
+            (&(x - y) * x + y).matmul(&z)
+        }));
+    }
+    for _ in 0..40 {
+        fused = fused.min(sample(calls, &mut || {
+            let (x, y) = (black_box(&x), black_box(&y));
+            ag!(((x - y) * x + y) @ z)
+        }));
+    }
+    row("((&x - &y) * &x + &y) @ z", methods, fused);
+}
+
 fn main() {
     println!("| work | size | 27fdea6 | now | hand loop | 27fdea6 ÷ now |");
     println!("|---|---|---|---|---|---|");
@@ -280,4 +329,14 @@ fn main() {
     whole::<100, 10>();
     whole::<1000, 100>();
     whole::<100_000, 20>();
+
+    println!(
+        "
+| bracket in a longer expression | size | methods | ag! | methods ÷ ag! |"
+    );
+    println!("|---|---|---|---|---|");
+    inside::<4, 4>();
+    inside::<100, 10>();
+    inside::<1000, 100>();
+    inside::<100_000, 20>();
 }

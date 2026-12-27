@@ -9,6 +9,11 @@
   `+#((x - y) * x + y)`, takes two rows per pass and finds them without a
   bounds check each. It took half the time at 100×10 and about 30% less at
   1000×100. Results are the same to the bit.
+* `ag!`: a short elementwise bracket inside a longer expression, as in
+  `~((x - y) * x)` or `((x - y) * x + y) @ z`, is filled by one loop too.
+* `ag!`: a bracket now counts as one operand towards Rust's macro recursion
+  limit. An expression can hold about 50 bracketed pairs such as `(&a * &b)`,
+  up from 10, before it needs a higher `recursion_limit`.
 * `ag!` accepts two unary minuses in a row next to another operand under a
   reduction, as in `+#(&b * -(-&a))`. It used to be a type error.
 
