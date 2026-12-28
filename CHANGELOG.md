@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+* `Array::scan` and `Array::scan_axis` copy the array and then fold it in
+  place, down the columns or along each row. A scan of a plain array used to
+  build the result one pushed element at a time. The fold order is unchanged.
+  Arrays of 100 elements or fewer keep the earlier loop, and so do scans
+  along axis 1 of a few wide arrays just over 100 elements.
 * `Array::reduce` and `reduce_axis::<0>` (`f⌿ x`, down the columns) take two
   rows per pass, like `ag!` already did. `x.max::<0>()` took about 40% of the
   time at 100×10, about 70% at 1000×100 and about 75% at 100000×20. Each
