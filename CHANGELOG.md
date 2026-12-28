@@ -7,6 +7,10 @@
   build the result one pushed element at a time. The fold order is unchanged.
   Arrays of 100 elements or fewer keep the earlier loop, and so do scans
   along axis 1 of a few wide arrays just over 100 elements.
+* `Array::reduce` and `reduce_axis::<0>` (`f⌿ x`, down the columns) take two
+  rows per pass, like `ag!` already did. `x.max::<0>()` took about 40% of the
+  time at 100×10, about 70% at 1000×100 and about 75% at 100000×20. Each
+  column still folds from the top down, so `-` and `÷` give the same results.
 * The pretty-printer reads and writes the `ag!` symbols:
   `Expr::parse_symbols`, `Expr::to_symbols`, `glyph_to_symbols`,
   `symbols_to_glyph`, and `arrayglyph-fmt --to-symbols` and
@@ -15,6 +19,24 @@
   the text compiles: `m +.× 3 2⍴m` prints
   `m.matmul(&m.clone().reshape::<3, 2>())`. It used to print a use of a moved
   value. Reading Rust or `ag!` text accepts `.clone()` and drops it.
+* `ag!((x - y) * x + y)`: a short elementwise expression that is the whole
+  `ag!` call now runs as one loop with at most one new array, not one loop
+  per operator.
+* `ag!`: a reduction down the columns of a bracket, as in
+  `+#((x - y) * x + y)`, takes two rows per pass and finds them without a
+  bounds check each. It took half the time at 100×10 and about 30% less at
+  1000×100. Results are the same to the bit.
+* `ag!`: a short elementwise bracket inside a longer expression, as in
+  `~((x - y) * x)` or `((x - y) * x + y) @ z`, is filled by one loop too.
+* `ag!`: a bracket now counts as one operand towards Rust's macro recursion
+  limit. An expression can hold about 50 bracketed pairs such as `(&a * &b)`,
+  up from 10, before it needs a higher `recursion_limit`.
+* `ag!` accepts two unary minuses in a row next to another operand under a
+  reduction, as in `+#(&b * -(-&a))`. It used to be a type error.
+* `Array::transpose` (`~x`) moves the elements in 32×32 blocks, so that the
+  reads stay in cache. It took about 40% of the time at 1000×100 and
+  2000×2000, and about a quarter at 100000×20. Arrays of 64 elements or
+  fewer keep the old loop. The result is the same.
 
 ## 0.1.0
 
