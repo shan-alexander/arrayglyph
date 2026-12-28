@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+* `Array::reduce` and `reduce_axis::<0>` (`f⌿ x`, down the columns) take two
+  rows per pass, like `ag!` already did. `x.max::<0>()` took about 40% of the
+  time at 100×10, about 70% at 1000×100 and about 75% at 100000×20. Each
+  column still folds from the top down, so `-` and `÷` give the same results.
 * The pretty-printer reads and writes the `ag!` symbols:
   `Expr::parse_symbols`, `Expr::to_symbols`, `glyph_to_symbols`,
   `symbols_to_glyph`, and `arrayglyph-fmt --to-symbols` and
