@@ -965,14 +965,26 @@ impl<T, const ROWS: usize, const COLS: usize> AlongAxis<T, ROWS, COLS> for Axis<
                  vector) is unchanged by it; use axis 1, e.g. `reduce!(+[1], v)` or `v.sum::<1>()`"
             )
         };
+        // One accumulator per column. Two rows go in per pass, which halves
+        // the loads and stores of the accumulators; each column still folds
+        // from the top down. Folding by value moves each accumulator through
+        // `O::apply` without cloning it, and the collect reuses the buffer.
         let mut rows = a.rows();
         let mut acc: Vec<T> = rows.next().expect("ROWS >= 2").to_vec();
-        for row in rows {
-            acc = acc
-                .into_iter()
-                .zip(row.iter().cloned())
-                .map(|(x, y)| O::apply(x, y))
-                .collect();
+        while let Some(row) = rows.next() {
+            acc = match rows.next() {
+                Some(next) => acc
+                    .into_iter()
+                    .zip(row)
+                    .zip(next)
+                    .map(|((x, y), z)| O::apply(O::apply(x, y.clone()), z.clone()))
+                    .collect(),
+                None => acc
+                    .into_iter()
+                    .zip(row)
+                    .map(|(x, y)| O::apply(x, y.clone()))
+                    .collect(),
+            };
         }
         Array { data: acc }
     }
@@ -1525,6 +1537,26 @@ mod transpose_tests {
         check::<33, 65>();
         check::<70, 3>();
         check::<3, 70>();
+    }
+
+    #[test]
+    fn reduce_down_columns_folds_from_the_top_for_odd_and_even_rows() {
+        fn check<const R: usize, const C: usize>() {
+            let a = Array::<i64, R, C>::from_fn(|r, c| {
+                (r * 7 + c * 3) as i64 * if r % 3 == 0 { -1 } else { 1 }
+            });
+            let got = a.reduce(crate::op::Sub);
+            for c in 0..C {
+                let want = (1..R).fold(a.row(0)[c], |acc, r| acc - a.row(r)[c]);
+                assert_eq!(got.row(0)[c], want, "{R}x{C} column {c}");
+            }
+        }
+        check::<2, 3>();
+        check::<3, 3>();
+        check::<4, 1>();
+        check::<5, 4>();
+        check::<6, 0>();
+        check::<101, 10>();
     }
 
     #[test]
