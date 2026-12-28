@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+* `Array::scan` and `Array::scan_axis` copy the array and then fold it in
+  place, down the columns or along each row. A scan of a plain array used to
+  build the result one pushed element at a time. The fold order is unchanged.
+  Arrays of 100 elements or fewer keep the earlier loop, and so do scans
+  along axis 1 of a few wide arrays just over 100 elements.
 * The pretty-printer reads and writes the `ag!` symbols:
   `Expr::parse_symbols`, `Expr::to_symbols`, `glyph_to_symbols`,
   `symbols_to_glyph`, and `arrayglyph-fmt --to-symbols` and

@@ -988,12 +988,29 @@ impl<T, const ROWS: usize, const COLS: usize> AlongAxis<T, ROWS, COLS> for Axis<
                  vector) is unchanged by it; use axis 1, e.g. `reduce!(+[1], v)` or `v.sum::<1>()`"
             )
         };
-        let mut data: Vec<T> = Vec::with_capacity(ROWS * COLS);
-        data.extend_from_slice(a.row(0));
-        for i in 1..ROWS {
-            for (j, x) in a.row(i).iter().enumerate() {
-                let next = O::apply(data[(i - 1) * COLS + j].clone(), x.clone());
-                data.push(next);
+        // Small arrays: building the result one element at a time is as
+        // fast or faster, and avoids the slower path measured below about
+        // 100 elements.
+        if ROWS * COLS <= 100 {
+            let mut data: Vec<T> = Vec::with_capacity(ROWS * COLS);
+            data.extend_from_slice(a.row(0));
+            for i in 1..ROWS {
+                for (j, x) in a.row(i).iter().enumerate() {
+                    let next = O::apply(data[(i - 1) * COLS + j].clone(), x.clone());
+                    data.push(next);
+                }
+            }
+            return Array { data };
+        }
+        // Copy the array, then fold each row into the one below it. The
+        // previous row is already the running result, and the fold still
+        // goes from the top down, one column at a time.
+        let mut data = a.data.clone();
+        for r in 1..ROWS {
+            let (above, below) = data.split_at_mut(r * COLS);
+            let prev = &above[(r - 1) * COLS..r * COLS];
+            for (x, p) in below[..COLS].iter_mut().zip(prev) {
+                *x = O::apply(p.clone(), x.clone());
             }
         }
         Array { data }
@@ -1042,15 +1059,32 @@ impl<T, const ROWS: usize, const COLS: usize> AlongAxis<T, ROWS, COLS> for Axis<
                  unchanged by it; use axis 0, e.g. `reduce!(+[0], m)` or `m.sum::<0>()`"
             )
         };
-        let mut data = Vec::with_capacity(ROWS * COLS);
-        for row in a.rows() {
-            let mut it = row.iter().cloned();
-            let first = it.next().expect("COLS >= 2");
-            data.push(first.clone());
-            data.extend(it.scan(first, |acc, x| {
-                *acc = O::apply(acc.clone(), x);
-                Some(acc.clone())
-            }));
+        // Small arrays keep the earlier loop, which measured as fast or
+        // faster up to about 100 elements. Along axis 1 the earlier loop is
+        // also faster for a few wide shapes just over 100 elements: 6 to 9
+        // rows, fewer than 20 columns, and at most 114 elements (6x17, 6x18,
+        // 6x19, 7x15, 7x16, 8x13 and 9x12). Copying and then folding in
+        // place measured about 15% slower there.
+        if ROWS * COLS <= 100 || ((6..=9).contains(&ROWS) && COLS < 20 && ROWS * COLS <= 114) {
+            let mut data = Vec::with_capacity(ROWS * COLS);
+            for row in a.rows() {
+                let mut it = row.iter().cloned();
+                let first = it.next().expect("COLS >= 2");
+                data.push(first.clone());
+                data.extend(it.scan(first, |acc, x| {
+                    *acc = O::apply(acc.clone(), x);
+                    Some(acc.clone())
+                }));
+            }
+            return Array { data };
+        }
+        // Copy the array, then fold each row in place from the left. COLS
+        // is at least 2, so the chunk size is never zero.
+        let mut data = a.data.clone();
+        for row in data.chunks_exact_mut(COLS) {
+            for i in 1..COLS {
+                row[i] = O::apply(row[i - 1].clone(), row[i].clone());
+            }
         }
         Array { data }
     }
@@ -1533,5 +1567,115 @@ mod transpose_tests {
         let t = a.transpose();
         assert_eq!(t.row(34)[39], "39/34");
         assert_eq!(t.transpose(), a);
+    }
+}
+
+#[cfg(test)]
+mod scan_tests {
+    use crate::Array;
+    use crate::op::{Max, Sub};
+
+    fn left_fold_columns<const R: usize, const C: usize>(a: &Array<i64, R, C>) -> Vec<i64> {
+        let mut want = Vec::with_capacity(R * C);
+        for c in 0..C {
+            let mut acc = a.row(0)[c];
+            want.push(acc);
+            for r in 1..R {
+                acc -= a.row(r)[c];
+                want.push(acc);
+            }
+        }
+        // want is column-major; put it back in row-major order.
+        let mut row_major = vec![0; R * C];
+        for c in 0..C {
+            for r in 0..R {
+                row_major[r * C + c] = want[c * R + r];
+            }
+        }
+        row_major
+    }
+
+    fn left_fold_rows<const R: usize, const C: usize>(a: &Array<i64, R, C>) -> Vec<i64> {
+        let mut want = Vec::with_capacity(R * C);
+        for r in 0..R {
+            let mut acc = a.row(r)[0];
+            want.push(acc);
+            for c in 1..C {
+                acc -= a.row(r)[c];
+                want.push(acc);
+            }
+        }
+        want
+    }
+
+    fn check<const R: usize, const C: usize>() {
+        let a = Array::<i64, R, C>::from_fn(|r, c| {
+            (r * 7 + c * 3) as i64 * if (r + c) % 3 == 0 { -1 } else { 1 }
+        });
+        assert_eq!(
+            a.scan_axis::<0>(Sub).as_slice(),
+            left_fold_columns(&a).as_slice(),
+            "axis 0 {R}x{C}"
+        );
+        assert_eq!(
+            a.scan_axis::<1>(Sub).as_slice(),
+            left_fold_rows(&a).as_slice(),
+            "axis 1 {R}x{C}"
+        );
+    }
+
+    #[test]
+    fn scans_are_left_folds_on_both_axes() {
+        check::<2, 2>();
+        check::<2, 5>();
+        check::<3, 2>();
+        check::<5, 4>();
+        check::<7, 3>();
+        check::<11, 11>();
+        check::<20, 8>();
+        check::<8, 20>();
+        check::<101, 2>();
+        // Shapes on each side of the axis-1 cutoff for wide arrays just
+        // over 100 elements.
+        check::<6, 17>();
+        check::<6, 19>();
+        check::<6, 20>();
+        check::<7, 16>();
+        check::<8, 13>();
+        check::<8, 14>();
+        check::<9, 12>();
+        check::<9, 13>();
+    }
+
+    #[test]
+    fn scans_keep_a_length_one_axis_that_is_not_scanned() {
+        let one_col = Array::<i64, 4, 1>::from_fn(|r, _| (r as i64) * 3 - 4);
+        assert_eq!(
+            one_col.scan_axis::<0>(Sub).as_slice(),
+            left_fold_columns(&one_col).as_slice()
+        );
+        let one_row = Array::<i64, 1, 6>::from_fn(|_, c| (c as i64) * 2 - 5);
+        assert_eq!(
+            one_row.scan_axis::<1>(Sub).as_slice(),
+            left_fold_rows(&one_row).as_slice()
+        );
+        let no_rows = Array::<i64, 0, 3>::from_fn(|_, _| 1);
+        assert_eq!(no_rows.scan_axis::<1>(Sub).shape(), (0, 3));
+    }
+
+    #[test]
+    fn column_scan_allows_zero_columns() {
+        let a = Array::<i64, 3, 0>::from_fn(|_, _| 0);
+        assert_eq!(a.scan_axis::<0>(Sub).shape(), (3, 0));
+    }
+
+    #[test]
+    fn scan_clones_elements_that_are_not_copy() {
+        let a = Array::<String, 3, 3>::from_fn(|r, c| format!("{}", (r * 3 + c) % 5));
+        let down = a.scan_axis::<0>(Max);
+        let along = a.scan_axis::<1>(Max);
+        assert_eq!(down.row(2)[0], "3");
+        assert_eq!(along.row(0)[2], "2");
+        assert_eq!(a.row(0)[0], "0");
     }
 }
