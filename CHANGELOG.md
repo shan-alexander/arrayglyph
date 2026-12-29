@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+* `Array::broadcast` copies whole rows, fills rows from a column, and clones
+  whole arrays. Results of 16 elements or fewer keep the earlier
+  element-by-element loop, and so do results of up to 32 elements made by
+  repeating a row of fewer than 8 elements.
 * `Array::scan` and `Array::scan_axis` copy the array and then fold it in
   place, down the columns or along each row. A scan of a plain array used to
   build the result one pushed element at a time. The fold order is unchanged.
