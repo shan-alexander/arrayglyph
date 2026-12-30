@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+* Scalar operators on borrowed arrays (`&a + s`, `&a - s`, `&a * s`, `&a / s`,
+  `&a % s`) now compute the result in a single pass instead of cloning the
+  array first, matching `-&a`. Measured on `&x * 2.0`: 4×4 20.5 → 13.1 ns,
+  100×10 322.5 → 134.7 ns, 1000×100 47.2 → 20.6 µs, 100000×20 1.88 → 1.13 ms.
 * `Array::scan` and `Array::scan_axis` copy the array and then fold it in
   place, down the columns or along each row. A scan of a plain array used to
   build the result one pushed element at a time. The fold order is unchanged.
