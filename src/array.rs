@@ -1482,7 +1482,13 @@ macro_rules! impl_scalar_ops {
         impl<const ROWS: usize, const COLS: usize> core::ops::$trait<$t> for &Array<$t, ROWS, COLS> {
             type Output = Array<$t, ROWS, COLS>;
             fn $method(self, rhs: $t) -> Array<$t, ROWS, COLS> {
-                self.clone().map(|x| core::ops::$trait::$method(x, rhs))
+                Array {
+                    data: self
+                        .data
+                        .iter()
+                        .map(|&x| core::ops::$trait::$method(x, rhs))
+                        .collect(),
+                }
             }
         }
     };
@@ -1748,5 +1754,24 @@ mod scan_tests {
         assert_eq!(down.row(2)[0], "3");
         assert_eq!(along.row(0)[2], "2");
         assert_eq!(a.row(0)[0], "0");
+    }
+}
+
+#[cfg(test)]
+mod scalar_op_tests {
+    use crate::Array;
+
+    #[test]
+    fn borrowed_scalar_ops_match_owned_and_keep_operand() {
+        let a = Array::from_rows([[10_i32, 20], [30, 40]]);
+        assert_eq!((&a + 5).as_slice(), (a.clone() + 5).as_slice());
+        assert_eq!((&a - 3).as_slice(), (a.clone() - 3).as_slice());
+        assert_eq!((&a * 2).as_slice(), (a.clone() * 2).as_slice());
+        assert_eq!((&a / 5).as_slice(), (a.clone() / 5).as_slice());
+        assert_eq!((&a % 7).as_slice(), (a.clone() % 7).as_slice());
+        assert_eq!(a.as_slice(), &[10, 20, 30, 40]);
+
+        let empty = Array::<f64, 0, 4>::from_vec(vec![]).unwrap();
+        assert_eq!((&empty * 2.0).shape(), (0, 4));
     }
 }
