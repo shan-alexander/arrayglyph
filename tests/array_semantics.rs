@@ -223,6 +223,102 @@ fn broadcast_stretches_length_one_axes() {
     assert_eq!(centred.as_slice(), &[-1.0, -10.0, 1.0, 10.0]);
 }
 
+fn check_broadcast<const R: usize, const C: usize>() {
+    let row = Array::<String, 1, C>::from_fn(|_, c| format!("row {c}"));
+    let col = Array::<String, R, 1>::from_fn(|r, _| format!("col {r}"));
+    let one = Array::<String, 1, 1>::splat(String::from("one"));
+    let all = Array::<String, R, C>::from_fn(|r, c| format!("{r}/{c}"));
+
+    let rows = row.broadcast::<R, C>();
+    let cols = col.broadcast::<R, C>();
+    let ones = one.broadcast::<R, C>();
+    let same = all.broadcast::<R, C>();
+    for result in [&rows, &cols, &ones, &same] {
+        assert_eq!(result.shape(), (R, C));
+        assert_eq!(result.as_slice().len(), R * C, "{R}x{C}");
+    }
+    for r in 0..R {
+        for c in 0..C {
+            let i = r * C + c;
+            assert_eq!(rows.as_slice()[i], format!("row {c}"), "{R}x{C} at {r},{c}");
+            assert_eq!(cols.as_slice()[i], format!("col {r}"), "{R}x{C} at {r},{c}");
+            assert_eq!(ones.as_slice()[i], "one", "{R}x{C} at {r},{c}");
+            assert_eq!(same.as_slice()[i], format!("{r}/{c}"), "{R}x{C} at {r},{c}");
+        }
+    }
+}
+
+#[test]
+fn broadcast_matches_the_definition_on_both_sides_of_its_cutoffs() {
+    // Empty results.
+    check_broadcast::<0, 0>();
+    check_broadcast::<0, 5>();
+    check_broadcast::<5, 0>();
+    check_broadcast::<0, 1>();
+    check_broadcast::<1, 0>();
+
+    // Results of 16 elements or fewer, and those just above.
+    check_broadcast::<1, 1>();
+    check_broadcast::<2, 3>();
+    check_broadcast::<4, 4>();
+    check_broadcast::<1, 16>();
+    check_broadcast::<16, 1>();
+    check_broadcast::<1, 17>();
+    check_broadcast::<17, 1>();
+
+    // Narrow rows keep the element-by-element loop through 32 elements.
+    check_broadcast::<5, 3>();
+    check_broadcast::<16, 2>();
+    check_broadcast::<17, 2>();
+    check_broadcast::<4, 7>();
+    check_broadcast::<5, 7>();
+    check_broadcast::<2, 8>();
+    check_broadcast::<3, 8>();
+    check_broadcast::<1, 32>();
+    check_broadcast::<32, 1>();
+    check_broadcast::<1, 33>();
+    check_broadcast::<33, 1>();
+
+    // Repeating a row doubles what is written: powers of two and the rest.
+    check_broadcast::<2, 40>();
+    check_broadcast::<3, 11>();
+    check_broadcast::<5, 9>();
+    check_broadcast::<8, 8>();
+    check_broadcast::<31, 3>();
+    check_broadcast::<100, 10>();
+    check_broadcast::<10, 100>();
+}
+
+#[test]
+fn broadcast_preserves_float_bits_and_leaves_the_source_alone() {
+    let values = [
+        -0.0,
+        f64::from_bits(0x7ff8_0000_0000_1234),
+        f64::INFINITY,
+        1.5,
+    ];
+    let row = Array::<f64, 1, 4>::from_fn(|_, c| values[c]);
+    let col = Array::<f64, 9, 1>::from_fn(|r, _| values[r % 4]);
+    let rows = row.broadcast::<9, 4>();
+    let cols = col.broadcast::<9, 4>();
+    let bits = |a: &[f64]| a.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+    assert_eq!(bits(rows.as_slice()), bits(&values.repeat(9)));
+    let want: Vec<f64> = (0..36).map(|i| values[(i / 4) % 4]).collect();
+    assert_eq!(bits(cols.as_slice()), bits(&want));
+    assert_eq!(bits(row.as_slice()), bits(&values));
+
+    let one = Array::<f64, 1, 1>::splat(values[1]);
+    assert_eq!(
+        bits(one.broadcast::<5, 7>().as_slice()),
+        vec![values[1].to_bits(); 35]
+    );
+
+    let all = Array::<[u8; 3], 5, 7>::from_fn(|r, c| [r as u8, c as u8, 9]);
+    assert_eq!(all.broadcast::<5, 7>(), all);
+    let zst = Array::<(), 6, 1>::splat(());
+    assert_eq!(zst.broadcast::<6, 8>().as_slice().len(), 48);
+}
+
 #[test]
 fn mean_along_each_axis() {
     let m = Array::from_rows([[1.0, 2.0, 3.0], [5.0, 6.0, 7.0]]);
