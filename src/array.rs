@@ -1143,6 +1143,7 @@ impl<T: Clone, const ROWS: usize, const COLS: usize> Array<T, ROWS, COLS> {
     /// let v = Array::vector([1, 2, 3]);
     /// let _ = v.broadcast::<2, 4>(); // ERROR: 3 columns can't become 4
     /// ```
+    #[inline]
     pub fn broadcast<const R2: usize, const C2: usize>(&self) -> Array<T, R2, C2> {
         const {
             assert!(
@@ -1150,10 +1151,48 @@ impl<T: Clone, const ROWS: usize, const COLS: usize> Array<T, ROWS, COLS> {
                 "broadcast: each axis must already match or have length 1"
             )
         };
-        Array::from_fn(|r, c| {
-            let (sr, sc) = (if ROWS == 1 { 0 } else { r }, if COLS == 1 { 0 } else { c });
-            self.data[sr * COLS + sc].clone()
-        })
+        // Small results keep the element-by-element loop. Repeating one
+        // narrow row starts to pay off later than the other bulk copies.
+        let narrow_row = ROWS == 1 && COLS != 1 && R2 != 1 && C2 < 8;
+        let limit = if narrow_row { 32 } else { 16 };
+        if R2 * C2 <= limit {
+            return Array::from_fn(|r, c| {
+                let (sr, sc) = (if ROWS == 1 { 0 } else { r }, if COLS == 1 { 0 } else { c });
+                self.data[sr * COLS + sc].clone()
+            });
+        }
+        self.broadcast_bulk::<R2, C2>()
+    }
+
+    // Kept separate so that the small-array path can still be inlined.
+    fn broadcast_bulk<const R2: usize, const C2: usize>(&self) -> Array<T, R2, C2> {
+        let len = R2 * C2;
+        if ROWS == 1 && COLS == 1 {
+            return Array {
+                data: vec![self.data[0].clone(); len],
+            };
+        }
+        if ROWS == R2 && COLS == C2 {
+            return Array {
+                data: self.data.clone(),
+            };
+        }
+        let mut data = Vec::with_capacity(len);
+        if COLS == C2 {
+            // A single row, repeated down the rows. Each pass doubles what
+            // is already written, so narrow rows are not copied one at a time.
+            data.extend_from_slice(&self.data);
+            while data.len() < len {
+                let n = data.len().min(len - data.len());
+                data.extend_from_within(..n);
+            }
+        } else {
+            // A single column: each element fills one row.
+            for value in &self.data {
+                data.extend(core::iter::repeat_n(value, C2).cloned());
+            }
+        }
+        Array { data }
     }
 }
 

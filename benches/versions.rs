@@ -328,6 +328,33 @@ fn transposed<const R: usize, const C: usize>() {
     println!("| `~x` | {R}×{C} | {} | {} |", time(copy), time(t));
 }
 
+/// `broadcast` from a row, a column, a single element, and the same shape.
+fn broadcast<const R: usize, const C: usize>() {
+    let row = Array::<f64, 1, C>::from_fn(|_, c| c as f64 * 0.5);
+    let col = Array::<f64, R, 1>::from_fn(|r, _| r as f64 * 0.25);
+    let one = Array::<f64, 1, 1>::splat(3.0);
+    let all = Array::<f64, R, C>::from_fn(|r, c| (r + c) as f64 * 0.1);
+    assert_eq!(row.broadcast::<R, C>(), Array::from_fn(|_, c| row[(0, c)]));
+    assert_eq!(col.broadcast::<R, C>(), Array::from_fn(|r, _| col[(r, 0)]));
+    assert_eq!(one.broadcast::<R, C>(), Array::splat(3.0));
+    assert_eq!(all.broadcast::<R, C>(), all);
+    let calls = (1_000_000 / (R * C + 50)).max(1) as u32;
+    let mut best = [f64::MAX; 4];
+    for _ in 0..20 {
+        best[0] = best[0].min(sample(calls, &mut || black_box(&row).broadcast::<R, C>()));
+        best[1] = best[1].min(sample(calls, &mut || black_box(&col).broadcast::<R, C>()));
+        best[2] = best[2].min(sample(calls, &mut || black_box(&one).broadcast::<R, C>()));
+        best[3] = best[3].min(sample(calls, &mut || black_box(&all).broadcast::<R, C>()));
+    }
+    println!(
+        "| {R}×{C} | {} | {} | {} | {} |",
+        time(best[0]),
+        time(best[1]),
+        time(best[2]),
+        time(best[3])
+    );
+}
+
 fn main() {
     println!("| work | size | 27fdea6 | now | hand loop | 27fdea6 ÷ now |");
     println!("|---|---|---|---|---|---|");
@@ -361,4 +388,15 @@ fn main() {
     transposed::<100_000, 20>();
     transposed::<20, 100_000>();
     transposed::<2000, 2000>();
+
+    println!("\n| broadcast to | from 1×C | from R×1 | from 1×1 | from R×C |");
+    println!("|---|---|---|---|---|");
+    broadcast::<3, 3>();
+    broadcast::<4, 4>();
+    broadcast::<10, 10>();
+    broadcast::<100, 10>();
+    broadcast::<10, 100>();
+    broadcast::<1000, 100>();
+    broadcast::<100_000, 20>();
+    broadcast::<20, 100_000>();
 }
