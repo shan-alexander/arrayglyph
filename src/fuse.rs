@@ -491,10 +491,23 @@ impl<const R: usize, const C: usize> LazyAxis<R, C> for Axis<0> {
         };
         // The result is filled with the elements and then folded in place.
         let mut data = node.into_all().collect::<Vec<T>>();
-        for r in 1..R {
-            let (above, below) = data.split_at_mut(r * C);
-            for (x, prev) in below.iter_mut().zip(&above[(r - 1) * C..]) {
-                *x = O::apply(prev.clone(), x.clone());
+        if R == 2 && C < 16 {
+            // Narrow two-row arrays are slower with exact row slices.
+            for r in 1..R {
+                let (above, below) = data.split_at_mut(r * C);
+                for (x, prev) in below.iter_mut().zip(&above[(r - 1) * C..]) {
+                    *x = O::apply(prev.clone(), x.clone());
+                }
+            }
+        } else {
+            for r in 1..R {
+                let (above, below) = data.split_at_mut(r * C);
+                // Exact rows give both iterators the same length, as in
+                // Array::scan.
+                let prev = &above[(r - 1) * C..r * C];
+                for (x, prev) in below[..C].iter_mut().zip(prev) {
+                    *x = O::apply(prev.clone(), x.clone());
+                }
             }
         }
         array(data)
