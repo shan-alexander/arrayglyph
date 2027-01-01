@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+* `ag!` scans down the columns of a fused expression use exact row slices,
+  as `Array::scan` does. Two-row arrays with fewer than 16 columns keep the
+  earlier loop. The fold order is unchanged.
 * `Array::broadcast` copies whole rows, fills rows from a column, and clones
   whole arrays. Results of 16 elements or fewer keep the earlier
   element-by-element loop, and so do results of up to 32 elements made by

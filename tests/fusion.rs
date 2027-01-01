@@ -519,3 +519,49 @@ fn whole_expressions_of_untyped_literals() {
     let k = 2;
     assert_eq!(ag!(-k * 3 - -1), -5);
 }
+
+/// Column scans give the running left fold of each column, on both sides of
+/// the point where two-row arrays switch to exact row slices, including arrays
+/// with no columns.
+fn column_scan_shapes<const R: usize, const C: usize>() {
+    let x = Array::<i64, R, C>::from_fn(|r, c| (r * 7 + c * 3) as i64 - 11);
+    let y = Array::<i64, R, C>::from_fn(|r, c| (r + c * 5) as i64 - 4);
+    let value = |r: usize, c: usize| {
+        let (a, b) = (x[(r, c)], y[(r, c)]);
+        (a - b) * a + b
+    };
+    let mut sums: Vec<i64> = Vec::new();
+    let mut differences: Vec<i64> = Vec::new();
+    for r in 0..R {
+        for c in 0..C {
+            let v = value(r, c);
+            if r == 0 {
+                sums.push(v);
+                differences.push(v);
+            } else {
+                let above = (r - 1) * C + c;
+                sums.push(sums[above] + v);
+                differences.push(differences[above] - v);
+            }
+        }
+    }
+    assert_eq!(ag!(+#:((&x - &y) * &x + &y)).as_slice(), sums, "{R}x{C}");
+    assert_eq!(
+        ag!(-#:((&x - &y) * &x + &y)).as_slice(),
+        differences,
+        "{R}x{C}"
+    );
+}
+
+#[test]
+fn column_scans_fold_each_column_from_the_top() {
+    column_scan_shapes::<2, 0>();
+    column_scan_shapes::<2, 1>();
+    column_scan_shapes::<2, 15>();
+    column_scan_shapes::<2, 16>();
+    column_scan_shapes::<2, 17>();
+    column_scan_shapes::<3, 0>();
+    column_scan_shapes::<3, 1>();
+    column_scan_shapes::<5, 7>();
+    column_scan_shapes::<20, 17>();
+}
